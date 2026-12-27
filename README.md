@@ -1,6 +1,6 @@
 # Kontor & Leinwand
 
-Private Wirtschaftssimulation für das iPad, spielbar im Browser und offline als Web-App.
+Wirtschaftssimulation für das iPad, spielbar im Browser und offline als Web-App.
 Hamburg 1919: Die Kunstsammlung der Reederin Adelheid Falkenried ist verstreut. Die Erben
 verdienen mit Pflanzungen, Fracht, Termingeschäften und Aktien das Geld, um die Originale
 zurückzuersteigern, und müssen Fälschungen, Streiks und die Inflation überstehen.
