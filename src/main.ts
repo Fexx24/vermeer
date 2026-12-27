@@ -1,4 +1,6 @@
-import '@fontsource/press-start-2p/latin-400.css';
+import '@fontsource/old-standard-tt/latin-400.css';
+import '@fontsource/old-standard-tt/latin-700.css';
+import '@fontsource/special-elite/latin-400.css';
 import './style.css';
 import { CITY, CROPS, END_DAYS, PAINTINGS, fmtDate, type CropId } from './engine/data';
 import * as E from './engine/game';
@@ -6,12 +8,12 @@ import { autoStep, bid, isHumanTurn, nextPrice, openAuction, pass, settle, type 
 import { advance } from './engine/loop';
 import { art, esc, gold, stars } from './ui/format';
 import * as V from './ui/views';
-import { artTag, developArt, drawTitle, drawVoyage, spriteCss } from './ui/pixels';
+import { paintFarm, pic } from './ui/scenery';
 import * as S from './ui/sound';
 
-document.head.append(Object.assign(document.createElement('style'), { textContent: spriteCss() }));
 const app = document.getElementById('app')!;
 const SAVE = 'kontor-leinwand-1';
+const SCENES = [...['desk', 'ship', 'train', 'warehouse', 'bank', 'hall', 'gallery', 'world', 'wood', 'paper'].map((n) => `./img/${n}.jpg`), './img/frame.webp', ...['dry', 'lush', 'water', 'kaffee', 'tee', 'kakao', 'tabak', 'baumwolle', 'young'].map(pic)];
 let g: E.Game | null = null, cur = -1, ui = V.freshUI(), modal = '', auction: Auction | null = null, busy = false;
 let setup = { names: ['Spieler 1'], ais: 2, length: 'mittel' };
 const me = () => g!.players[cur];
@@ -24,7 +26,7 @@ const box = (inner: string, cls = '') => `<div class="veil"><div class="modal ${
 
 function render() {
   const keep = app.querySelector('aside')?.scrollTop ?? 0, keepS = app.querySelector('main>section')?.scrollTop ?? 0;
-  if (!g) app.innerHTML = title();
+  if (!g) app.innerHTML = title() + modal;
   else if (g.over) app.innerHTML = ending();
   else {
     const p = me(), v = ui.view;
@@ -34,7 +36,8 @@ function render() {
   }
   const a = app.querySelector('aside'), s = app.querySelector('main>section');
   if (a) a.scrollTop = keep; if (s) s.scrollTop = keepS;
-  developArt(app); teletype();
+  const f = app.querySelector<HTMLCanvasElement>('#farm'); if (f && g) paintFarm(f, g, me().city);
+  teletype();
 }
 
 // Meldungen laufen wie am Fernschreiber ein; ein Tipp zeigt alles sofort.
@@ -50,8 +53,6 @@ function teletype() {
     if (n >= full.length) clearInterval(typing);
   }, 24);
 }
-// Das Titelbild bewegt sich leicht.
-setInterval(() => { const c = app.querySelector<HTMLCanvasElement>('#titlepic'); if (c) drawTitle(c.getContext('2d')!, performance.now()); }, 160);
 
 // ---- Dialoge ----
 function inbox(): string {
@@ -67,14 +68,14 @@ function inbox(): string {
 function hall(): string {
   const a = auction!, P = PAINTINGS[a.lot.pid], b = a.bidders[a.turn], human = isHumanTurn(g!, a), next = nextPrice(a);
   const can = human && next <= E.cashGold(g!, g!.players[b.player]);
-  return box(`${artTag(art(a.lot.pid), 128)}<div><small>Auktionshaus ${CITY[a.lot.city].name}</small><h2>${P.title}</h2><p>${P.artist}, ${P.year} ${stars(a.lot.pid)}</p>
+  return box(`<div class="canvas"><img class="framed" src="${art(a.lot.pid)}" alt=""></div><div><small>Auktionshaus ${CITY[a.lot.city].name}</small><h2>${P.title}</h2><p>${P.artist}, ${P.year} ${stars(a.lot.pid)}</p>
   <div class="price">${a.leader < 0 ? 'Ausruf' : 'Gebot'} <b>${gold(g!, a.price)}</b>${a.leader >= 0 ? `<small>${esc(a.bidders[a.leader].name)}</small>` : ''}</div>
   <ul class="bidders">${a.bidders.map((x, i) => `<li class="${x.out ? 'out' : ''} ${i === a.turn && !a.done ? 'on' : ''} ${i === a.leader ? 'lead' : ''}">${esc(x.name)}</li>`).join('')}</ul>
   ${a.done ? `<p><b>${esc(modal)}</b></p><button data-act="hallend" class="big">Saal verlassen</button>` : human ? `<p>${esc(b.name)}, du bist dran.</p><div class="row"><button data-act="pass">Aussteigen</button><button data-act="bid" class="big" ${can ? '' : 'disabled'}>${gold(g!, next)} bieten</button></div>` : `<p class="mute">${esc(b.name)} überlegt ...</p>`}</div>`, 'hall');
 }
 function title(): string {
   const old = load();
-  return `<div class="title"><div class="poster"><h1>KONTOR<br>&amp; LEINWAND</h1><canvas id="titlepic" width="200" height="150"></canvas><p>Hamburg 1919. Die Kunstsammlung der Reederin Falkenried ist in alle Welt verstreut, und ein Fälscher namens Zeisig verdient daran. Wer die Originale zurückbringt, erbt die Reederei.</p>${old ? `<button data-act="resume" class="big">Fortsetzen (${fmtDate(old.day)})</button>` : ''}<button data-act="import" class="${old ? 'wide' : 'wide'}">Spielstand laden</button></div>
+  return `<div class="title"><div class="poster"><h1>Kontor<br>&amp; Leinwand</h1><p>Hamburg 1919. Die Kunstsammlung der Reederin Falkenried ist in alle Welt verstreut, und ein Fälscher namens Zeisig verdient daran. Wer die Originale zurückbringt, erbt die Reederei.</p>${old ? `<button data-act="resume" class="big">Fortsetzen (${fmtDate(old.day)})</button>` : ''}<button data-act="import" class="${old ? 'wide' : 'wide'}">Spielstand laden</button></div>
   <form class="setup"><h2>Neues Spiel</h2>${setup.names.map((n, i) => `<label><i style="background:${E.COLORS[i]}"></i><input data-name="${i}" value="${esc(n)}" maxlength="16" aria-label="Name ${i + 1}">${setup.names.length > 1 ? `<button type="button" data-act="rmname" data-arg="${i}" class="sq" aria-label="Entfernen">X</button>` : ''}</label>`).join('')}
   ${setup.names.length < 4 ? '<button type="button" data-act="addname" class="wide">Mitspieler hinzufügen</button>' : ''}
   <h3>Computergegner</h3><div class="row">${[0, 1, 2, 3].filter((n) => n + setup.names.length <= 4).map((n) => `<button type="button" data-act="ais" data-arg="${n}" class="${setup.ais === n ? 'on' : ''}">${n}</button>`).join('')}</div>
@@ -99,14 +100,14 @@ const RAIL = [new Set(['hamburg', 'paris', 'wien', 'florenz', 'smyrna']), new Se
 function sail(to: string) {
   const p = me(), from = p.city, d0 = g!.day; if (!E.travel(g!, p, to)) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { next(); return; }
-  const sea = !RAIL.some((r) => r.has(from) && r.has(to)), days = p.free - d0, ms = 2400, t0 = performance.now();
+  const sea = !RAIL.some((r) => r.has(from) && r.has(to)), days = p.free - d0, ms = 3200, t0 = performance.now();
   busy = true; if (sea) S.horn(); else S.chuff();
-  app.insertAdjacentHTML('beforeend', box(`<h2>${CITY[from].name} - ${CITY[to].name}</h2><canvas width="240" height="84"></canvas><p class="log"></p>`, 'voyage'));
-  const veil = app.lastElementChild!, x = veil.querySelector('canvas')!.getContext('2d')!, log = veil.querySelector('.log')!;
-  let skip = false, last = -1; veil.addEventListener('pointerdown', () => { skip = true; });
+  app.insertAdjacentHTML('beforeend', box(`<div class="film"><img src="./img/${sea ? 'ship' : 'train'}.jpg" alt=""></div><h2>${CITY[from].name} nach ${CITY[to].name}</h2><p class="log"></p><div class="way"><i></i></div>`, 'voyage'));
+  const veil = app.lastElementChild!, log = veil.querySelector('.log')!, way = veil.querySelector<HTMLElement>('.way i')!;
+  let skip = false; veil.addEventListener('pointerdown', () => { skip = true; });
   const step = (t: number) => {
-    const k = skip ? 1 : Math.min(1, Math.max(0, t - t0) / ms), f = Math.floor((t - t0) / 60);
-    if (f !== last) { last = f; drawVoyage(x, sea, k, t - t0); log.textContent = `${sea ? 'Auf See' : 'Im Zug'}, ${fmtDate(d0 + Math.floor(days * k))}`; }
+    const k = skip ? 1 : Math.min(1, Math.max(0, t - t0) / ms), line = `${sea ? 'Auf See' : 'Im Zug'}, ${fmtDate(d0 + Math.floor(days * k))}`;
+    way.style.width = `${k * 100}%`; if (log.textContent !== line) log.textContent = line;
     if (k < 1) requestAnimationFrame(step); else { busy = false; next(); }
   };
   requestAnimationFrame(step);
@@ -117,19 +118,23 @@ function runHall() {
   if (a.done) { if (!a.lot.done) { modal = settle(g!, a); S.gavel(); save(); render(); } return; }
   if (!isHumanTurn(g!, a)) setTimeout(() => { if (auction === a && !a.done) { autoStep(a); S.beep(); runHall(); } }, 650);
 }
+const framed = window.top !== window; // eingebettet sind Downloads gesperrt
 function exportSave() {
-  const f = new File([JSON.stringify(g)], `kontor-${fmtDate(g!.day).replace(/[^\p{L}\d]+/gu, '-')}.json`, { type: 'application/json' });
-  if (navigator.canShare?.({ files: [f] })) { navigator.share({ files: [f] }).catch(() => {}); return; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  modal = box(`<h2>Spielstand sichern</h2><p>Kopiere diesen Text und bewahre ihn auf, zum Beispiel in den Notizen.</p><textarea id="save" readonly>${esc(JSON.stringify(g))}</textarea><p id="note" class="mute"></p><button data-act="copy" class="wide">Kopieren</button>${framed ? '' : '<button data-act="file" class="wide">Als Datei sichern</button>'}<button data-act="close" class="big">Fertig</button>`);
+  render();
 }
+function saveFile() {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(g)], { type: 'application/json' }));
+  a.download = 'kontor-spielstand.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+const note = (t: string) => { const n = app.querySelector('#note'); if (n) n.textContent = t; };
 function importSave() {
-  const i = document.createElement('input'); i.type = 'file'; i.accept = '.json,application/json';
-  i.onchange = async () => {
-    try { const x = JSON.parse(await i.files![0].text()); if (x?.v !== 1 || !x.players || !x.land) throw 0; begin(x); }
-    catch { alert('Diese Datei ist kein gültiger Spielstand.'); }
-  };
-  i.click();
+  modal = box('<h2>Spielstand laden</h2><p>Füge den gesicherten Text ein oder wähle eine Datei.</p><textarea id="save"></textarea><input id="pick" type="file" accept=".json,application/json"><p id="note" class="warntext"></p><button data-act="close" class="wide">Abbrechen</button><button data-act="loadtext" class="big">Laden</button>');
+  render();
+}
+function loadText(t: string) {
+  try { const x = JSON.parse(t); if (x?.v !== 1 || !Array.isArray(x.players) || !x.land) throw 0; modal = ''; begin(x); }
+  catch { note('Das ist kein gültiger Spielstand.'); }
 }
 
 const acts: Record<string, (a: string) => void> = {
@@ -139,15 +144,17 @@ const acts: Record<string, (a: string) => void> = {
   rmname: (a) => { setup.names.splice(+a, 1); render(); },
   ais: (a) => { setup.ais = +a; render(); }, len: (a) => { setup.length = a; render(); },
   start: () => begin(E.newGame({ humans: setup.names.map((n, i) => n.trim() || `Spieler ${i + 1}`), ais: setup.ais, length: setup.length })),
-  quit: () => { localStorage.removeItem(SAVE); g = null; render(); },
+  quit: () => { try { localStorage.removeItem(SAVE); } catch { /* gesperrt */ } g = null; render(); },
   // Rahmen
   view: (a) => { ui.view = a as V.View; const s = E.stockAt(me(), me().city); if (a === 'handel') { ui.crop = (Object.keys(s) as CropId[]).sort((x, y) => s[y] - s[x])[0]; ui.qty = Math.floor(s[ui.crop]); } render(); },
   close: () => { modal = ''; render(); }, read: () => { me().inbox.shift(); save(); render(); },
   offer: (a) => { E.answerOffer(g!, a === '1'); save(); render(); },
   menu: () => { modal = box(`<h2>Menü</h2><p>Das Spiel wird automatisch auf diesem Gerät gespeichert.</p><button data-act="export" class="wide">Spielstand sichern</button><button data-act="import" class="wide">Spielstand laden</button><button data-act="sound" class="wide">Ton: ${S.soundOn ? 'an' : 'aus'}</button><button data-act="help" class="wide">Kurzanleitung</button><button data-act="leave" class="wide">Zum Titelbild</button><button data-act="close" class="big">Weiterspielen</button>`); render(); },
   sound: () => { S.toggleSound(); acts.menu(''); },
-  help: () => { modal = box(`<h2>So geht es los</h2><ol><li>Reise zu einem grünen Ort und kaufe unter „Pflanzung“ Land.</li><li>Wähle eine Pflanze. Die Zahlen auf den Feldern zeigen, wie gut sie dort wächst.</li><li>Stelle einen Arbeiter je bepflanzter Parzelle ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.GROW_DAYS} Tagen kommt die erste Ernte. Verschiffe sie und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
-  export: exportSave, leave: () => { save(); g = null; modal = ''; render(); },
+  help: () => { modal = box(`<h2>So geht es los</h2><ol><li>Reise zu einem grün markierten Ort und kaufe unter „Pflanzung“ Land.</li><li>Wähle eine Pflanze. Die Zahlen auf den Feldern zeigen, wie gut sie dort wächst.</li><li>Stelle einen Arbeiter je bepflanzter Parzelle ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.GROW_DAYS} Tagen kommt die erste Ernte. Verschiffe sie und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
+  export: exportSave, file: saveFile, loadtext: () => loadText(app.querySelector<HTMLTextAreaElement>('#save')!.value),
+  copy: () => { const t = app.querySelector<HTMLTextAreaElement>('#save')!; navigator.clipboard.writeText(t.value).then(() => note('Kopiert.'), () => { t.select(); note('Bitte den markierten Text von Hand kopieren.'); }); },
+  leave: () => { save(); g = null; modal = ''; render(); },
   // Karte
   target: (a) => { ui.target = a; render(); }, travel: sail,
   stay: (a) => { E.stay(g!, me(), +a); next(); },
@@ -183,7 +190,7 @@ app.addEventListener('click', (e) => {
     const near = [...app.querySelectorAll<HTMLElement>('.pin')].sort((a, b) => d(a) - d(b))[0];
     acts.target(near.dataset.arg!); return;
   }
-  acts[t.dataset.act!](t.dataset.arg ?? ''); if (g && !g.over) save();
+  acts[t.dataset.act!](t.dataset.arg ?? ''); if (g && !g.over && cur >= 0) save();
 });
 app.addEventListener('submit', (e) => e.preventDefault());
 app.addEventListener('input', (e) => {
@@ -193,6 +200,7 @@ app.addEventListener('input', (e) => {
 });
 app.addEventListener('change', (e) => {
   const t = e.target as HTMLInputElement;
+  if (t.id === 'pick') { void t.files?.[0]?.text().then(loadText); return; }
   if (t.dataset.in === 'insured') { ui.insured = t.checked; render(); }
   if (t.dataset.in === 'qty') render();
 });
@@ -214,14 +222,19 @@ app.addEventListener('pointerdown', (e) => {
 window.addEventListener('pointermove', (e) => { if (paint) work(e.clientX, e.clientY); });
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, () => { if (paint) { paint = null; save(); } });
 
+// In Claude-Artefakten übersteht das laufende Spiel damit eine neue Version der Seite.
+type Hot = { snapshot(f: () => unknown): void; ready?(f: (d: { g?: E.Game }) => void): void };
+const hot = (window as unknown as { claude?: { hot?: Hot } }).claude?.hot;
 render();
+hot?.snapshot(() => ({ g }));
+hot?.ready?.((d) => { if (d?.g?.v === 1 && !g) begin(d.g); });
 
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !framed && 'serviceWorker' in navigator) {
   // Beim ersten Besuch alles Nötige ablegen, damit das Spiel danach offline läuft.
   navigator.serviceWorker.register('./sw.js').then(() => navigator.serviceWorker.ready).then(async () => {
     const files = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>('script[src],link[href]')].map((x) => ('src' in x ? x.src : x.href));
     const fonts = performance.getEntriesByType('resource').map((r) => r.name).filter((n) => /\.woff2?$/.test(n));
-    const c = await caches.open('kontor-v1');
-    await Promise.all([location.href, ...files, ...fonts, ...PAINTINGS.map((_, i) => art(i))].map(async (u) => { if (!(await c.match(u))) await c.add(u); }));
+    const c = await caches.open('kontor-v3');
+    await Promise.all([location.href, ...files, ...fonts, ...PAINTINGS.map((_, i) => art(i)), ...SCENES].map(async (u) => { if (!(await c.match(u))) await c.add(u); }));
   }).catch(() => { /* offline nicht verfügbar, Spiel läuft trotzdem */ });
 }

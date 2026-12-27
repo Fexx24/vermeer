@@ -28,11 +28,11 @@ dazu bis zu 3 Computergegner (höchstens 4 Erben insgesamt).
 
 ## Gestaltung
 
-Optik eines Heimcomputers von 1987: 16 Farben, eine Schriftgröße, Textfenster, Piepser.
-Sprites, Karte, Reiseszenen und Titelbild zeichnet `src/ui/pixels.ts` selbst, die Töne
-kommen aus `src/ui/sound.ts`. Gemälde werden beim Anzeigen auf die Palette gerastert.
+Kontor um 1919: Holz, Papier, Messing. Alle Szenen, Pflanzen und Böden in `public/img/` sind
+eigene Blender-Renderings; die Skripte dazu liegen in `tools/render/`. `src/ui/scenery.ts`
+setzt daraus die Pflanzung zusammen, `src/ui/sound.ts` erzeugt die Geräusche.
 
 ## Quellen
 
-Schrift: Press Start 2P (SIL Open Font License 1.1).
-Gemälde: gemeinfreie Reproduktionen von Wikimedia Commons. Küstenlinien: Natural Earth (Public Domain).
+Gemälde: gemeinfreie Reproduktionen von Wikimedia Commons. Weltkarte: Blue Marble (NASA, gemeinfrei),
+bezogen über das npm-Paket three-globe. Schriften: Old Standard TT (SIL OFL 1.1), Special Elite (Apache 2.0).

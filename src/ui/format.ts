@@ -9,10 +9,10 @@ export const mark = (x: number) => Math.abs(x) >= 1e7 ? `${n2.format(x / 1e6)}\u
 export const gold = (g: Game, x: number) => mark(x * index(g));
 export const pct = (x: number) => `${n0.format(x * 100)} %`;
 export const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-export const stars = (pid: number) => `<span class="st">${'*'.repeat(PAINTINGS[pid].stars)}<u>${'*'.repeat(5 - PAINTINGS[pid].stars)}</u></span>`;
+export const stars = (pid: number) => `<span class="st">${'★'.repeat(PAINTINGS[pid].stars)}<u>${'★'.repeat(5 - PAINTINGS[pid].stars)}</u></span>`;
 export const art = (pid: number) => { const p = PAINTINGS[pid]; return `./art/${p.id}.${'ext' in p ? p.ext : 'jpg'}`; };
 export function spark(v: number[], w = 120, h = 32): string {
   const lo = Math.min(...v), hi = Math.max(...v), r = hi - lo || 1;
-  const n = Math.min(v.length, Math.floor(w / 4)), u = v.slice(-n);
-  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" shape-rendering="crispEdges" aria-hidden="true">${u.map((y, i) => { const q = 4 + Math.round(((y - lo) / r) * (h - 6) / 2) * 2; return `<rect x="${i * 4}" y="${h - q}" width="4" height="${q}"/>`; }).join('')}</svg>`;
+  const pts = v.map((y, i) => `${((i / Math.max(1, v.length - 1)) * (w - 4) + 2).toFixed(1)},${(h - 3 - ((y - lo) / r) * (h - 6)).toFixed(1)}`);
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><polyline points="${pts.join(' ')}"/></svg>`;
 }

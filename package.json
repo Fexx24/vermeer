@@ -15,6 +15,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@fontsource/press-start-2p": "^6.0.0"
+    "@fontsource/old-standard-tt": "^6.0.1",
+    "@fontsource/special-elite": "^6.0.0"
   }
 }

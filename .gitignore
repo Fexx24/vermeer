@@ -1,2 +1,4 @@
 node_modules
 dist
+tools/render/out
+tools/render/*.jpg

@@ -44,7 +44,7 @@ export const stockSum = (s?: Stock) => (s ? CROP_IDS.reduce((n, c) => n + s[c], 
 
 // ---- Neues Spiel ----
 export interface Setup { humans: string[]; ais: number; length: keyof typeof END_DAYS; seed?: number }
-export const COLORS = ['#cb827b', '#62aaa2', '#dbd077', '#7f86d4'];
+export const COLORS = ['#d2432f', '#3f8fc4', '#eab92d', '#a05fc0'];
 const AI_NAMES = ['Cousine Leonore', 'Vetter Konstantin', 'Neffe Ottokar'];
 
 export function newGame(s: Setup): Game {

@@ -3,11 +3,11 @@
 
 export type CropId = 'kaffee' | 'tee' | 'kakao' | 'tabak' | 'baumwolle';
 export const CROPS: Record<CropId, { name: string; price: number; moist: number; color: string }> = {
-  kaffee: { name: 'Kaffee', price: 23, moist: 0.5, color: '#8f3a3c' },
-  tee: { name: 'Tee', price: 25, moist: 0.75, color: '#569447' },
-  kakao: { name: 'Kakao', price: 24, moist: 0.95, color: '#ad6a30' },
-  tabak: { name: 'Tabak', price: 22, moist: 0.35, color: '#dbd077' },
-  baumwolle: { name: 'Baumwolle', price: 20, moist: 0.15, color: '#ebe6d2' },
+  kaffee: { name: 'Kaffee', price: 23, moist: 0.5, color: '#6b3d22' },
+  tee: { name: 'Tee', price: 25, moist: 0.75, color: '#5b8a3a' },
+  kakao: { name: 'Kakao', price: 24, moist: 0.95, color: '#a8501f' },
+  tabak: { name: 'Tabak', price: 22, moist: 0.35, color: '#b7923a' },
+  baumwolle: { name: 'Baumwolle', price: 20, moist: 0.15, color: '#f1ece0' },
 };
 export const CROP_IDS = Object.keys(CROPS) as CropId[];
 
