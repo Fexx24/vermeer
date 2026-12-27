@@ -1,8 +1,7 @@
 from PIL import Image,ImageEnhance
 import os
 H=os.path.dirname(os.path.abspath(__file__)); O=H+'/../../public/img/'
-m=Image.open(H+'/earth-blue-marble.jpg').convert('RGB'); w,h=m.size; m=m.crop((int(w*30/360),0,int(w*330/360),int(h*150/180))).resize((2040,1800),Image.LANCZOS); m=ImageEnhance.Brightness(m).enhance(1.35); m=ImageEnhance.Color(m).enhance(.85); m.save(O+'world.jpg',quality=82)
-for n in 'desk ship train warehouse bank hall gallery wood paper dry lush water'.split():
+for n in 'desk ship train warehouse bank hall gallery hotel stadt tropen wood paper dry lush water'.split():
     p=f'{H}/out/{n}.png'
     if os.path.exists(p): Image.open(p).convert('RGB').save(O+n+'.jpg',quality=84,optimize=True)
 for n in 'kaffee tee kakao tabak baumwolle young frame'.split():

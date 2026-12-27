@@ -10,10 +10,11 @@ import { art, esc, gold, stars } from './ui/format';
 import * as V from './ui/views';
 import { paintFarm, pic } from './ui/scenery';
 import * as S from './ui/sound';
+import * as M from './ui/music';
 
 const app = document.getElementById('app')!;
 const SAVE = 'kontor-leinwand-1';
-const SCENES = [...['desk', 'ship', 'train', 'warehouse', 'bank', 'hall', 'gallery', 'world', 'wood', 'paper'].map((n) => `./img/${n}.jpg`), './img/frame.webp', ...['dry', 'lush', 'water', 'kaffee', 'tee', 'kakao', 'tabak', 'baumwolle', 'young'].map(pic)];
+const SCENES = [...['desk', 'hotel', 'stadt', 'tropen', 'europe', 'ship', 'train', 'warehouse', 'bank', 'hall', 'gallery', 'world', 'wood', 'paper'].map((n) => `./img/${n}.jpg`), './img/frame.webp', ...['dry', 'lush', 'water', 'kaffee', 'tee', 'kakao', 'tabak', 'baumwolle', 'young'].map(pic), ...M.SOUND_FILES];
 let g: E.Game | null = null, cur = -1, ui = V.freshUI(), modal = '', auction: Auction | null = null, busy = false;
 let setup = { names: ['Spieler 1'], ais: 2, length: 'mittel' };
 const me = () => g!.players[cur];
@@ -30,13 +31,14 @@ function render() {
   else if (g.over) app.innerHTML = ending();
   else {
     const p = me(), v = ui.view;
-    const body = v === 'karte' ? V.mapView(g, p, ui) : v === 'pflanzung' ? V.farmView(g, p, ui) : v === 'handel' ? V.tradeView(g, p, ui)
-      : v === 'bank' ? V.bankView(g, p, ui) : v === 'auktion' ? V.auctionView(g, p) : v === 'sammlung' ? V.artView(g, p) : V.booksView(g, p);
+    const body = v === 'ort' ? V.placeView(g, p) : v === 'hotel' ? V.hotelView(g, p, ui) : v === 'karte' ? V.mapView(g, p, ui) : v === 'pflanzung' ? V.farmView(g, p, ui) : v === 'handel' ? V.tradeView(g, p, ui)
+      : v === 'bank' ? V.bankView(g, p, ui) : v === 'auktion' ? V.auctionView(g, p) : v === 'sammlung' ? V.artView(g, p) : V.overView(g, p);
     app.innerHTML = V.shell(g, p, ui, body) + (auction ? hall() : modal || inbox());
   }
   const a = app.querySelector('aside'), s = app.querySelector('main>section');
   if (a) a.scrollTop = keep; if (s) s.scrollTop = keepS;
   const f = app.querySelector<HTMLCanvasElement>('#farm'); if (f && g) paintFarm(f, g, me().city);
+  M.music(auction ? 'saal' : !g || g.over ? 'stadt' : ui.view === 'hotel' ? 'hotel' : V.isTropic(me().city) ? 'tropen' : 'stadt');
   teletype();
 }
 
@@ -100,13 +102,23 @@ const RAIL = [new Set(['hamburg', 'paris', 'wien', 'florenz', 'smyrna']), new Se
 function sail(to: string) {
   const p = me(), from = p.city, d0 = g!.day; if (!E.travel(g!, p, to)) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { next(); return; }
-  const sea = !RAIL.some((r) => r.has(from) && r.has(to)), days = p.free - d0, ms = 3200, t0 = performance.now();
-  busy = true; if (sea) S.horn(); else S.chuff();
-  app.insertAdjacentHTML('beforeend', box(`<div class="film"><img src="./img/${sea ? 'ship' : 'train'}.jpg" alt=""></div><h2>${CITY[from].name} nach ${CITY[to].name}</h2><p class="log"></p><div class="way"><i></i></div>`, 'voyage'));
+  const sea = !RAIL.some((r) => r.has(from) && r.has(to));
+  if (sea) S.horn(); else S.chuff();
+  film(sea ? 'ship' : 'train', `${CITY[from].name} nach ${CITY[to].name}`, sea ? 'Auf See' : 'Im Zug', d0, p.free - d0, 3200);
+}
+function lodge(days: number) {
+  const p = me(), d0 = g!.day; E.stay(g!, p, days); S.bell();
+  if (days < 2 || matchMedia('(prefers-reduced-motion: reduce)').matches) { next(); return; }
+  film('hotel', `Aufenthalt in ${CITY[p.city].name}`, 'Im Hotel', d0, days, 1700);
+}
+/** Zeigt die Szene, während das Datum weiterläuft; ein Tipp überspringt sie. */
+function film(img: string, head: string, where: string, d0: number, days: number, ms: number) {
+  const t0 = performance.now(); busy = true;
+  app.insertAdjacentHTML('beforeend', box(`<div class="film"><img src="./img/${img}.jpg" alt=""></div><h2>${head}</h2><p class="log"></p><div class="way"><i></i></div>`, 'voyage'));
   const veil = app.lastElementChild!, log = veil.querySelector('.log')!, way = veil.querySelector<HTMLElement>('.way i')!;
   let skip = false; veil.addEventListener('pointerdown', () => { skip = true; });
   const step = (t: number) => {
-    const k = skip ? 1 : Math.min(1, Math.max(0, t - t0) / ms), line = `${sea ? 'Auf See' : 'Im Zug'}, ${fmtDate(d0 + Math.floor(days * k))}`;
+    const k = skip ? 1 : Math.min(1, Math.max(0, t - t0) / ms), line = `${where}, ${fmtDate(d0 + Math.floor(days * k))}`;
     way.style.width = `${k * 100}%`; if (log.textContent !== line) log.textContent = line;
     if (k < 1) requestAnimationFrame(step); else { busy = false; next(); }
   };
@@ -149,15 +161,16 @@ const acts: Record<string, (a: string) => void> = {
   view: (a) => { ui.view = a as V.View; const s = E.stockAt(me(), me().city); if (a === 'handel') { ui.crop = (Object.keys(s) as CropId[]).sort((x, y) => s[y] - s[x])[0]; ui.qty = Math.floor(s[ui.crop]); } render(); },
   close: () => { modal = ''; render(); }, read: () => { me().inbox.shift(); save(); render(); },
   offer: (a) => { E.answerOffer(g!, a === '1'); save(); render(); },
-  menu: () => { modal = box(`<h2>Menü</h2><p>Das Spiel wird automatisch auf diesem Gerät gespeichert.</p><button data-act="export" class="wide">Spielstand sichern</button><button data-act="import" class="wide">Spielstand laden</button><button data-act="sound" class="wide">Ton: ${S.soundOn ? 'an' : 'aus'}</button><button data-act="help" class="wide">Kurzanleitung</button><button data-act="leave" class="wide">Zum Titelbild</button><button data-act="close" class="big">Weiterspielen</button>`); render(); },
-  sound: () => { S.toggleSound(); acts.menu(''); },
-  help: () => { modal = box(`<h2>So geht es los</h2><ol><li>Reise zu einem grün markierten Ort und kaufe unter „Pflanzung“ Land.</li><li>Wähle eine Pflanze. Die Zahlen auf den Feldern zeigen, wie gut sie dort wächst.</li><li>Stelle einen Arbeiter je bepflanzter Parzelle ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.GROW_DAYS} Tagen kommt die erste Ernte. Verschiffe sie und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
+  menu: () => { modal = box(`<h2>Speichern und Ton</h2><p>Das Spiel wird automatisch auf diesem Gerät gespeichert.</p><button data-act="export" class="wide">Spielstand sichern</button><button data-act="import" class="wide">Spielstand laden</button><h3>Musik</h3><div class="row">${['Aus', 'Leise', 'Mittel', 'Laut'].map((n, i) => `<button data-act="music" data-arg="${i}" class="${M.volume === i ? 'on' : ''}">${n}</button>`).join('')}</div><button data-act="sound" class="wide">Geräusche: ${S.soundOn ? 'an' : 'aus'}</button><button data-act="help" class="wide">Kurzanleitung</button><button data-act="leave" class="wide">Zum Titelbild</button><button data-act="close" class="big">Weiterspielen</button><small>Klavierklänge: Salamander Grand Piano von Alexander Holm (CC BY 3.0), gekürzt.</small>`); render(); },
+  sound: () => { S.toggleSound(); acts.menu(''); }, music: (a) => { M.setVolume(+a); acts.menu(''); },
+  help: () => { modal = box(`<h2>So geht es los</h2><ol><li>Reise zu einem grün markierten Ort und kaufe unter „Pflanzung“ Land.</li><li>Bepflanze es. Leeres Land bringt nichts. Die Zahlen auf den Feldern zeigen, wie gut die gewählte Pflanze dort wächst.</li><li>Stelle einen Arbeiter je Feld ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.FIRST_HARVEST} Tagen beginnt die Ernte, nach ${E.GROW_DAYS} Tagen tragen die Felder voll. Warte solange im Hotel.</li><li>Verschiffe die Ernte unter „Markt“ und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
   export: exportSave, file: saveFile, loadtext: () => loadText(app.querySelector<HTMLTextAreaElement>('#save')!.value),
   copy: () => { const t = app.querySelector<HTMLTextAreaElement>('#save')!; navigator.clipboard.writeText(t.value).then(() => note('Kopiert.'), () => { t.select(); note('Bitte den markierten Text von Hand kopieren.'); }); },
   leave: () => { save(); g = null; modal = ''; render(); },
   // Karte
   target: (a) => { ui.target = a; render(); }, travel: sail,
-  stay: (a) => { E.stay(g!, me(), +a); next(); },
+  stay: (a) => lodge(+a || ui.days), zoom: () => { ui.europe = !ui.europe; render(); },
+  plantall: (a) => { E.plantAll(g!, me(), me().city, a as CropId); render(); },
   // Pflanzung
   tool: (a) => { ui.tool = a as V.Tool; render(); },
   workers: (a) => { E.setWorkers(g!, me(), me().city, +a); render(); }, wage: (a) => { E.setWage(me(), me().city, +a); render(); },
@@ -183,9 +196,10 @@ const acts: Record<string, (a: string) => void> = {
 app.addEventListener('click', (e) => {
   const t = (e.target as Element).closest<HTMLElement>('[data-act]');
   if (!t || busy || t.hasAttribute('disabled')) return;
+  S.unlock(); M.begin();
   const strong = t.classList.contains('big'); if (strong) S.confirm(); else S.beep();
   // Auf der Karte zählt der nächstgelegene Ort, nicht der oberste überlappende.
-  if (t.dataset.act === 'target' && (e.target as Element).tagName !== 'text') {
+  if (t.dataset.act === 'target' && !(e.target as Element).closest('.lbl')) {
     const d = (x: Element) => { const r = x.querySelector('circle')!.getBoundingClientRect(); return Math.hypot(r.x + r.width / 2 - e.clientX, r.y + r.height / 2 - e.clientY); };
     const near = [...app.querySelectorAll<HTMLElement>('.pin')].sort((a, b) => d(a) - d(b))[0];
     acts.target(near.dataset.arg!); return;
@@ -196,6 +210,10 @@ app.addEventListener('submit', (e) => e.preventDefault());
 app.addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;
   if (t.dataset.name) setup.names[+t.dataset.name] = t.value;
+  if (t.dataset.in === 'days') {
+    ui.days = +t.value; app.querySelector('.amount output')!.textContent = t.value;
+    app.querySelector('#unit')!.textContent = ui.days === 1 ? 'Tag' : 'Tage'; app.querySelector('#until')!.textContent = fmtDate(g!.day + ui.days);
+  }
   if (t.dataset.in === 'qty') { ui.qty = +t.value; app.querySelector('.amount output')!.textContent = t.value; }
 });
 app.addEventListener('change', (e) => {

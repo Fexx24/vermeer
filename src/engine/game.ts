@@ -147,7 +147,10 @@ export const plantedCount = (g: Game, p: Player, c: string) => g.land[c].filter(
 export const parcelPrice = (g: Game, c: string) =>
   Math.round(CITY[c].land! * (1 + 0.012 * g.land[c].filter((t) => t.owner >= 0).length));
 export const SEED_COST = 90;
+/** Erste Ernte nach zwei Wochen, voller Ertrag nach GROW_DAYS. */
+export const FIRST_HARVEST = 14;
 export const GROW_DAYS = 40;
+export const ripeness = (age: number) => (age < FIRST_HARVEST ? 0 : Math.min(1, 0.4 + (0.6 * (age - FIRST_HARVEST)) / (GROW_DAYS - FIRST_HARVEST)));
 export const REF_WAGE = 1.5;
 export const SEVERANCE = 10;
 
@@ -177,13 +180,29 @@ export function suitability(c: string, t: Tile, crop: CropId): number {
 const YIELD = 0.36;
 /** Voraussichtlicher Tagesertrag in Kisten. */
 export function dailyYield(g: Game, p: Player, c: string): Stock {
-  const out = emptyStock(), e = p.estates[c], n = plantedCount(g, p, c);
-  if (!e || !n || e.strike) return out;
-  const labour = Math.min(1, e.workers / n) * (0.55 + 0.6 * e.mood);
-  for (const t of g.land[c])
-    if (t.owner === idx(g, p) && t.crop && g.day - t.planted >= GROW_DAYS)
-      out[t.crop] += YIELD * suitability(c, t, t.crop) * labour;
+  const out = emptyStock(), e = p.estates[c];
+  if (!e || e.strike) return out;
+  // Nur erntende Felder binden Arbeiter: neue Setzlinge dürfen den laufenden Ertrag nicht drücken.
+  const ripe = g.land[c].filter((t) => t.owner === idx(g, p) && t.crop && g.day - t.planted >= FIRST_HARVEST);
+  if (!ripe.length) return out;
+  const labour = staffing(e.workers / ripe.length) * (0.55 + 0.6 * e.mood);
+  for (const t of ripe) out[t.crop!] += YIELD * suitability(c, t, t.crop!) * labour * ripeness(g.day - t.planted);
   return out;
+}
+/** Ein Arbeiter je Feld genügt; bis zu doppelt so viele steigern den Ertrag noch um 30 %. */
+export const staffing = (perField: number) => (perField <= 1 ? perField : 1 + 0.3 * Math.min(1, perField - 1));
+/** Stand der Felder, damit die Anzeige erklären kann, warum (noch) nichts oder wenig geerntet wird. */
+export function fieldReport(g: Game, p: Player, c: string) {
+  const mine = g.land[c].filter((t) => t.owner === idx(g, p)), crops = mine.filter((t) => t.crop);
+  const young = crops.filter((t) => g.day - t.planted < FIRST_HARVEST), growing = crops.filter((t) => g.day - t.planted >= FIRST_HARVEST && g.day - t.planted < GROW_DAYS);
+  return {
+    fallow: mine.length - crops.length, planted: crops.length, young: young.length, growing: growing.length,
+    first: young.length ? Math.min(...young.map((t) => t.planted)) + FIRST_HARVEST : null,
+    full: crops.length ? Math.max(...crops.map((t) => t.planted)) + GROW_DAYS : null,
+  };
+}
+export function plantAll(g: Game, p: Player, c: string, crop: CropId): number {
+  let n = 0; g.land[c].forEach((t, i) => { if (t.owner === idx(g, p) && !t.crop && plant(g, p, c, i, crop)) n++; }); return n;
 }
 export function setWorkers(g: Game, p: Player, c: string, n: number): boolean {
   const e = estate(p, c); n = Math.max(0, Math.round(n));
@@ -305,6 +324,12 @@ export function stay(g: Game, p: Player, days: number) { p.free = g.day + Math.m
 const say = (g: Game, p: Player, title: string, text: string, tone: Message['tone'] = 'info') => {
   if (!p.ai) p.inbox.push({ day: g.day, title, text, tone });
 };
+/** Laufende Reise mit Fortschritt 0..1, sonst null. */
+export function journey(g: Game, p: Player) {
+  if (!p.dest) return null;
+  const days = travelDays(p.city, p.dest);
+  return { from: p.city, to: p.dest, arrive: p.free, t: clamp(1 - (p.free - g.day) / days, 0, 1) };
+}
 const wake = (g: Game, p: Player) => { if (p.staying) p.free = Math.min(p.free, g.day); };
 
 export const favour = (p: Player) =>
@@ -336,6 +361,10 @@ export function tick(g: Game) {
     return Math.max(2, s + (base - s) * 0.003 + s * between(g, -0.025, 0.0255));
   });
   for (const p of g.players) tickPlayer(g, p);
+  // Ein Aufenthalt endet, wenn in der Stadt versteigert wird.
+  for (const l of g.auctions) if (!l.done && l.day === g.day) for (const p of g.players) if (!p.ai && p.staying && p.city === l.city && p.free > g.day) {
+    say(g, p, 'Heute ist Auktion', `Im Auktionshaus ${CITY[l.city].name} kommt „${PAINTINGS[l.pid].title}“ unter den Hammer.`, 'good'); wake(g, p);
+  }
   while (g.auctions.filter((a) => !a.done).length < 4) scheduleAuction(g);
   if (g.auctions.length > 12) g.auctions.splice(0, g.auctions.length - 8);
   if (dateOf(g.day).getUTCDate() === 1) month(g);

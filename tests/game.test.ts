@@ -30,14 +30,37 @@ describe('Pflanzung und Handel', () => {
     const g = solo(), p = g.players[0]; p.city = 'santos';
     for (const i of land(g, 'santos', 20)) { expect(E.buyParcel(g, p, 'santos', i)).toBe(true); expect(E.buyParcel(g, p, 'santos', i)).toBe(false); E.plant(g, p, 'santos', i, 'kaffee'); }
     E.setWorkers(g, p, 'santos', 20); p.free = 1e9;
-    for (let d = 0; d < 35; d++) E.tick(g);
+    for (let d = 0; d < 13; d++) E.tick(g);
     expect(E.stockSum(p.stock.santos)).toBe(0);
-    for (let d = 0; d < 60; d++) E.tick(g);
+    E.tick(g); expect(E.stockSum(p.stock.santos)).toBeGreaterThan(0);
+    for (let d = 0; d < 80; d++) E.tick(g);
     const n = Math.floor(p.stock.santos.kaffee); expect(n).toBeGreaterThan(20);
     expect(E.ship(g, p, 'santos', 'hamburg', 'kaffee', n, true)).toBe(true); p.shipments[0].lost = false;
     for (let d = 0; d < 40; d++) E.tick(g);
     expect(p.stock.hamburg.kaffee).toBe(n);
     const m = p.mark; expect(E.sellGoods(g, p, 'hamburg', 'kaffee', n)).toBeGreaterThan(0); expect(p.mark).toBeGreaterThan(m);
+  });
+  test('Mehr Felder und mehr Arbeiter bringen nie weniger Ertrag', () => {
+    const g = solo(), p = g.players[0], c = 'santos', all = land(g, c, 30); p.mark = 1e6; g.day = 0;
+    for (const i of all.slice(0, 20)) { E.buyParcel(g, p, c, i); E.plant(g, p, c, i, 'kaffee'); }
+    E.setWorkers(g, p, c, 20); g.day = 45; const y = () => E.stockSum(E.dailyYield(g, p, c)), base = y(); expect(base).toBeGreaterThan(0);
+    for (const i of all.slice(20)) E.buyParcel(g, p, c, i); expect(y()).toBeCloseTo(base);
+    expect(E.fieldReport(g, p, c).fallow).toBe(10);
+    expect(E.plantAll(g, p, c, 'kaffee')).toBe(10); expect(y()).toBeCloseTo(base);
+    E.setWorkers(g, p, c, 30); expect(y()).toBeGreaterThan(base);
+    const few = y(); g.day = 62; expect(y()).toBeGreaterThan(few); g.day = 90; expect(y()).toBeGreaterThan(base * 1.3);
+    expect(E.fieldReport(g, p, c)).toMatchObject({ fallow: 0, young: 0, growing: 0 });
+  });
+  test('Eine Auktion am Ort unterbricht den Aufenthalt', () => {
+    const g = solo(), p = g.players[0], l = g.auctions[0]; p.city = l.city; E.stay(g, p, l.day + 30); advance(g);
+    expect(g.day).toBeLessThanOrEqual(l.day);
+    while (g.day < l.day) { p.inbox = []; E.stay(g, p, 99); advance(g); }
+    expect(g.day).toBe(l.day); expect(E.canAttend(g, p)).toBe(true);
+  });
+  test('Reisefortschritt läuft von 0 bis 1', () => {
+    const g = solo(), p = g.players[0]; E.travel(g, p, 'santos'); expect(E.journey(g, p)!.t).toBe(0);
+    const n = p.free; for (let d = 0; d < Math.floor(n / 2); d++) E.tick(g); expect(E.journey(g, p)!.t).toBeGreaterThan(0.4);
+    while (g.day < n) E.tick(g); expect(E.journey(g, p)).toBe(null); expect(p.city).toBe('santos');
   });
   test('Termingeschäft: Lieferung bezahlt, Ausfall kostet Strafe', () => {
     for (const have of [100, 0]) {

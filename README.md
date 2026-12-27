@@ -29,10 +29,12 @@ dazu bis zu 3 Computergegner (höchstens 4 Erben insgesamt).
 ## Gestaltung
 
 Kontor um 1919: Holz, Papier, Messing. Alle Szenen, Pflanzen und Böden in `public/img/` sind
-eigene Blender-Renderings; die Skripte dazu liegen in `tools/render/`. `src/ui/scenery.ts`
+eigene Blender-Renderings; die Skripte dazu liegen in `tools/render/`. `src/ui/map.ts` zeichnet die Weltkarte
+(Mercator, Bilder aus `tools/render/map.py`), `src/ui/music.ts` enthält eigene Klavierstücke, `src/ui/scenery.ts`
 setzt daraus die Pflanzung zusammen, `src/ui/sound.ts` erzeugt die Geräusche.
 
 ## Quellen
 
 Gemälde: gemeinfreie Reproduktionen von Wikimedia Commons. Weltkarte: Blue Marble (NASA, gemeinfrei),
-bezogen über das npm-Paket three-globe. Schriften: Old Standard TT (SIL OFL 1.1), Special Elite (Apache 2.0).
+bezogen über das npm-Paket three-globe. Küstenlinien: Natural Earth (gemeinfrei). Klavierklänge: Salamander Grand Piano V3 von Alexander Holm
+(CC BY 3.0), gekürzt und umgerechnet. Schriften: Old Standard TT (SIL OFL 1.1), Special Elite (Apache 2.0).

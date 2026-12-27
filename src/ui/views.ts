@@ -1,102 +1,132 @@
 import {
-  CITIES, CITY, CROPS, CROP_IDS, LINES, MARKETS, PAINTINGS, PLANTATIONS, fmtDate, paintingValue, shipDays, travelCost, travelDays,
+  CITY, CROPS, CROP_IDS, LINES, MARKETS, PAINTINGS, PLANTATIONS, fmtDate, paintingValue, shipDays, travelCost, travelDays,
   type CropId,
 } from '../engine/data';
 import {
-  COURSE_DAYS, SEED_COST, SEVERANCE, appraisalCost, canAttend, cashGold, courseCost, creditLimit, dailyYield, dollarRate,
+  COURSE_DAYS, FIRST_HARVEST, GROW_DAYS, SEED_COST, SEVERANCE, fieldReport, journey, ripeness, appraisalCost, canAttend, cashGold, courseCost, creditLimit, dailyYield, dollarRate,
   estate, favour, finalScore, hunch, index, interestRate, monthlyInflation, netWorth, owned, parcelPrice, plantedCount, shipQuote,
-  stockAt, stockSum, suitability, type Game, type Player,
+  stockAt, stockSum, suitability, type Game, type Player, type Tile,
 } from '../engine/game';
+import { mapSvg } from './map';
 import { art, dec, esc, gold, mark, num, pct, spark, stars } from './format';
 
-export type View = 'karte' | 'pflanzung' | 'handel' | 'bank' | 'auktion' | 'sammlung' | 'buecher';
+export type View = 'ort' | 'karte' | 'hotel' | 'pflanzung' | 'handel' | 'bank' | 'auktion' | 'sammlung' | 'uebersicht';
 export type Tool = 'kauf' | 'verkauf' | 'brache' | CropId;
 export interface UI {
   view: View; target: string | null; tool: Tool; days: number;
-  crop: CropId; qty: number; to: string; insured: boolean; line: number; shares: number;
+  crop: CropId; qty: number; to: string; insured: boolean; line: number; shares: number; europe: boolean;
 }
-export const freshUI = (): UI => ({ view: 'karte', target: null, tool: 'kauf', days: 14, crop: 'kaffee', qty: 0, to: 'hamburg', insured: true, line: 0, shares: 10 });
+export const freshUI = (): UI => ({ view: 'ort', target: null, tool: 'kauf', days: 7, crop: 'kaffee', qty: 0, to: 'hamburg', insured: true, line: 0, shares: 10, europe: false });
 
 const btn = (act: string, label: string, o: { arg?: string | number; cls?: string; off?: boolean } = {}) =>
   `<button data-act="${act}" ${o.arg !== undefined ? `data-arg="${o.arg}"` : ''} class="${o.cls ?? ''}" ${o.off ? 'disabled' : ''}>${label}</button>`;
-// Europa liegt eng: einige Orte werden für die Fingerbedienung leicht verschoben.
-const NUDGE: Record<string, [number, number]> = { london: [-16, -12], paris: [-14, 14], hamburg: [2, -14], wien: [12, -2], florenz: [2, 14], smyrna: [4, 6] };
-const pos = (c: string) => ({ x: (CITY[c].lon + 130) * 3.4 + (NUDGE[c]?.[0] ?? 0), y: (68 - CITY[c].lat) * 6 + (NUDGE[c]?.[1] ?? 0) });
-const LEFT = new Set(['newyork', 'london', 'paris', 'accra', 'batavia', 'madras', 'daressalam']);
+export const isTropic = (c: string) => !!CITY[c].crops;
+export const whereabouts = (g: Game, p: Player) => { const j = journey(g, p); return j ? `unterwegs nach ${CITY[j.to].name}, Ankunft ${fmtDate(j.arrive)}` : `in ${CITY[p.city].name}`; };
 
-export const NAV: { id: View; name: string }[] = [
-  { id: 'karte', name: 'Reisen' },
-  { id: 'pflanzung', name: 'Pflanzung' },
-  { id: 'handel', name: 'Handel' },
-  { id: 'bank', name: 'Bank' },
-  { id: 'auktion', name: 'Auktion' },
-  { id: 'sammlung', name: 'Sammlung' },
-  { id: 'buecher', name: 'Bücher' },
+/** Hauptmenü eines Ortes; was es hier nicht gibt, ist ausgegraut. */
+export const NAV: { id: View; name: string; here?: (p: Player) => boolean }[] = [
+  { id: 'ort', name: '' }, { id: 'karte', name: 'Reisen' }, { id: 'hotel', name: 'Hotel' },
+  { id: 'handel', name: 'Markt', here: (p) => !!CITY[p.city].market || stockSum(p.stock[p.city]) >= 1 },
+  { id: 'bank', name: 'Bank', here: (p) => !!CITY[p.city].market },
+  { id: 'pflanzung', name: 'Pflanzung', here: (p) => isTropic(p.city) },
+  { id: 'auktion', name: 'Auktion' }, { id: 'sammlung', name: 'Sammlung' }, { id: 'uebersicht', name: 'Übersicht' },
 ];
 
 export function shell(g: Game, p: Player, ui: UI, body: string): string {
-  return `<header><div><i style="background:${p.color}"></i><b>${esc(p.name)}</b> in ${CITY[p.city].name}</div><div class="date">${fmtDate(g.day)}</div>
+  return `<header><div><i style="background:${p.color}"></i><b>${esc(p.name)}</b></div><div class="date">${fmtDate(g.day)}</div>
   <div>Kasse <b>${mark(p.mark)}</b></div><div>Dollar <b>${num(p.dollar)}</b></div>${p.debt > 0.5 ? `<div class="bad">Schuld <b>${mark(p.debt)}</b></div>` : `<div>Gunst <b>${favour(p)}</b></div>`}</header>
-  <nav>${NAV.map((n) => `<button data-act="view" data-arg="${n.id}" class="${ui.view === n.id ? 'on' : ''} ${n.id === 'auktion' && canAttend(g, p) ? 'alert' : ''}">${n.name}</button>`).join('')}${btn('menu', 'Menü')}</nav>
+  <nav>${NAV.map((n) => `<button data-act="view" data-arg="${n.id}" class="${ui.view === n.id ? 'on' : ''} ${n.id === 'ort' ? 'place' : ''} ${n.here && !n.here(p) ? 'off' : ''} ${n.id === 'auktion' && canAttend(g, p) ? 'alert' : ''}">${n.name || CITY[p.city].name}</button>`).join('')}${btn('menu', 'Speichern, Ton', { cls: 'sys' })}</nav>
   <main class="v-${ui.view}">${body}</main>`;
 }
 
-export function mapView(g: Game, p: Player, ui: UI): string {
-  const t = ui.target && ui.target !== p.city ? CITY[ui.target] : null;
-  const next = new Set(g.auctions.filter((a) => !a.done).slice(0, 3).map((a) => a.city));
-  const pins = CITIES.map((c) => {
-    const q = pos(c.id), l = LEFT.has(c.id), mine = p.estates[c.id] && owned(g, p, c.id) > 0;
-    const w = c.name.length * 8.6 + 10, tx = l ? q.x - 11 - w : q.x + 11;
-    return `<g data-act="target" data-arg="${c.id}" class="pin ${c.crops ? 'farm' : 'town'} ${c.id === p.city ? 'here' : ''} ${ui.target === c.id ? 'sel' : ''}">
-      <circle cx="${q.x}" cy="${q.y}" r="26" fill="transparent"/>${mine ? `<circle cx="${q.x}" cy="${q.y}" r="12" fill="none" stroke="${p.color}" stroke-width="4"/>` : ''}
-      <circle class="dot" cx="${q.x}" cy="${q.y}" r="6.5"/><rect class="tag" x="${tx}" y="${q.y - 11}" width="${w}" height="21" rx="2"/><text x="${tx + w / 2}" y="${q.y + 5}" text-anchor="middle">${c.name}</text>
-      ${next.has(c.id) ? `<circle class="mk" cx="${l ? tx - 9 : tx + w + 9}" cy="${q.y}" r="7"/>` : ''}</g>`;
-  }).join('');
-  const line = t ? `<path class="route" d="${route(p.city, t.id)}"/>` : '';
-  const info = (c: string) => {
-    const x = CITY[c], f = [x.market && 'Warenbörse und Bank', x.auction && 'Auktionshaus', x.academy && 'Kunstakademie'].filter(Boolean);
-    if (x.crops) f.push('Anbau: ' + Object.entries(x.crops).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${CROPS[k as CropId].name} ${'+'.repeat(Math.max(1, Math.round(v * 3)))}`).join(', '));
-    const s = stockSum(p.stock[c]); if (s >= 1) f.push(`Dein Speicher: ${num(s)} Kisten`);
-    if (owned(g, p, c in g.land ? c : PLANTATIONS[0]) && x.crops) f.push(`Dein Land: ${owned(g, p, c)} Parzellen`);
-    return f.map((y) => `<li>${y}</li>`).join('');
-  };
-  const c = t ?? CITY[p.city];
-  const auc = g.auctions.filter((a) => !a.done).slice(0, 3);
-  return `<div class="map"><svg viewBox="62 40 752 600" preserveAspectRatio="xMidYMid meet"><image href="./img/world.jpg" x="-68" y="-132" width="1020" height="900" preserveAspectRatio="none"/>${line}${pins}</svg></div>
-  <aside><h2>${c.name}</h2><ul class="facts">${info(c.id)}</ul>
-  ${t ? `<p>${travelDays(p.city, t.id)} ${travelDays(p.city, t.id) === 1 ? 'Tag' : 'Tage'} unterwegs, Ankunft ${fmtDate(g.day + travelDays(p.city, t.id))}<br>Fahrpreis ${gold(g, travelCost(p.city, t.id))}${travelCost(p.city, t.id) > cashGold(g, p) ? ' (wird angeschrieben)' : ''}</p>${btn('travel', `Nach ${t.name} reisen`, { arg: t.id, cls: 'big' })}`
-      : `<p>Du bist hier. Tippe auf einen Ort, um zu reisen, oder bleib eine Weile.</p><div class="row">${[1, 7, 14, 30].map((d) => btn('stay', `${d} ${d === 1 ? 'Tag' : 'Tage'}`, { arg: d })).join('')}</div>`}
-  <h3><i style="background:#e9b63f"></i>Nächste Auktionen</h3>${auc.map((a) => `<div class="mini"><img src="${art(a.pid)}" alt=""><div><b>${CITY[a.city].name}</b>, ${fmtDate(a.day)}<br><small>${PAINTINGS[a.pid].title}</small></div>${a.city === p.city && a.day > g.day ? btn('stay', 'Warten', { arg: a.day - g.day }) : ''}</div>`).join('')}</aside>`;
+const growth = (v: number) => (v >= 0.95 ? 'sehr gut' : v >= 0.75 ? 'gut' : 'mäßig');
+const cropLine = (c: string) => Object.entries(CITY[c].crops!).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${CROPS[k as CropId].name} ${growth(v)}`).join(', ');
+/** Was die Felder gerade tun, in ganzen Sätzen. */
+function fieldNotes(g: Game, p: Player, c: string): { text: string; warn?: boolean }[] {
+  const r = fieldReport(g, p, c), e = estate(p, c), out: { text: string; warn?: boolean }[] = [], fields = (n: number) => `${n} ${n === 1 ? 'Parzelle' : 'Parzellen'}`;
+  if (e.strike) out.push({ text: 'Streik: Es wird nichts geerntet. Erhöhe den Lohn um mindestens 0,20.', warn: true });
+  if (r.fallow) out.push({ text: `${fields(r.fallow)} ${r.fallow === 1 ? 'ist' : 'sind'} nicht bepflanzt und ${r.fallow === 1 ? 'bringt' : 'bringen'} nichts.`, warn: true });
+  if (r.planted && e.workers < r.planted) out.push({ text: e.workers ? `Für ${fields(r.planted)} fehlen ${r.planted - e.workers} Arbeiter.` : 'Ohne Arbeiter gibt es keine Ernte.', warn: true });
+  if (r.first !== null) out.push({ text: `${fields(r.young)} noch ohne Ernte, die erste kommt am ${fmtDate(r.first)}.` });
+  if (r.growing) out.push({ text: `${fields(r.growing)} ${r.growing === 1 ? 'wächst' : 'wachsen'} noch. Voller Ertrag ab ${fmtDate(r.full!)}.` });
+  return out;
 }
-export function route(a: string, b: string): string {
-  const p = pos(a), q = pos(b), mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2 - Math.abs(p.x - q.x) * 0.14;
-  return `M${p.x} ${p.y}Q${mx} ${my} ${q.x} ${q.y}`;
+
+export function placeView(g: Game, p: Player): string {
+  const c = p.city, x = CITY[c], s = stockAt(p, c), out: string[] = [];
+  const lot = g.auctions.find((a) => !a.done && a.city === c);
+  if (canAttend(g, p)) out.push(`<p class="warn">Heute wird hier versteigert: „${PAINTINGS[lot!.pid].title}“.</p>${btn('view', 'Zur Auktion', { arg: 'auktion', cls: 'big' })}`);
+  else if (lot) out.push(`<p>Nächste Auktion hier: <b>${fmtDate(lot.day)}</b>, „${PAINTINGS[lot.pid].title}“.</p>`);
+  if (x.market) out.push('<p>Hier gibt es einen Warenmarkt und eine Bank.</p>');
+  if (x.academy) out.push('<p>Die Akademie bietet Kunstkurse an, siehe Auktion.</p>');
+  if (x.crops) out.push(`<p>Hier wächst: ${cropLine(c)}.</p>`);
+  if (x.crops && owned(g, p, c)) out.push(`<h3>Deine Pflanzung</h3><p>${dec(stockSum(dailyYield(g, p, c)))} Kisten am Tag</p>${fieldNotes(g, p, c).map((n) => `<p class="${n.warn ? 'warntext' : ''}">${n.text}</p>`).join('')}`);
+  if (stockSum(s) >= 1) out.push(`<h3>Dein Speicher</h3><p>${CROP_IDS.filter((k) => s[k] >= 1).map((k) => `${num(Math.floor(s[k]))} Kisten ${CROPS[k].name}`).join('<br>')}</p>`);
+  const co = g.players.filter((q) => q !== p && !q.dest && q.city === c);
+  if (co.length) out.push(`<h3>Auch hier</h3><p>${co.map((q) => `<i style="background:${q.color}"></i>${esc(q.name)}`).join('<br>')}</p>`);
+  return `<div class="scene" style="background-image:url(./img/${x.crops ? 'tropen' : 'stadt'}.jpg)"><h1>${x.name}</h1><div class="note">${out.join('')}</div></div>`;
+}
+
+export function hotelView(g: Game, p: Player, ui: UI): string {
+  const c = p.city, r = CITY[c].crops ? fieldReport(g, p, c) : null, waits: [string, number][] = [];
+  const lot = g.auctions.find((a) => !a.done && a.city === c && a.day > g.day); if (lot) waits.push(['Bis zur nächsten Auktion', lot.day]);
+  const sh = p.shipments.filter((s) => s.to === c).sort((a, b) => a.arrive - b.arrive)[0]; if (sh) waits.push(['Bis zur nächsten Fracht', sh.arrive]);
+  if (r?.first && r.first > g.day) waits.push(['Bis zur ersten Ernte', r.first]);
+  if (r?.full && r.full > g.day) waits.push(['Bis zum vollen Ertrag', r.full]);
+  return `<div class="scene" style="background-image:url(./img/hotel.jpg)"><h1>Hotel in ${CITY[c].name}</h1><div class="note"><h2>Aufenthalt</h2><p>Wie lange möchtest du bleiben?</p>
+  <div class="amount"><output>${ui.days}</output> <span id="unit">${ui.days === 1 ? 'Tag' : 'Tage'}</span></div><input type="range" data-in="days" min="1" max="60" value="${ui.days}" aria-label="Tage">
+  <p>Abreise am <b id="until">${fmtDate(g.day + ui.days)}</b></p>${btn('stay', 'Zimmer nehmen', { cls: 'big' })}
+  <div class="row">${[1, 7, 14, 30].map((d) => btn('stay', `${d} ${d === 1 ? 'Tag' : 'Tage'}`, { arg: d })).join('')}</div>
+  ${waits.map(([t, d]) => btn('stay', `${t}, ${fmtDate(d)}`, { arg: d - g.day, cls: 'wide' })).join('')}
+  <small>Wichtige Nachrichten und Auktionen am Ort holen dich früher aus dem Zimmer.</small></div></div>`;
+}
+
+export function mapView(g: Game, p: Player, ui: UI): string {
+  const t = ui.target && ui.target !== p.city ? CITY[ui.target] : null, c = t ?? CITY[p.city], f: string[] = [];
+  const kind = [c.market && 'Warenmarkt und Bank', c.auction && 'Auktionshaus', c.academy && 'Kunstakademie'].filter(Boolean).join(', ');
+  if (kind) f.push(kind); if (c.crops) f.push(`Hier wächst: ${cropLine(c.id)}`);
+  if (c.crops && owned(g, p, c.id)) f.push(`Dein Land: ${owned(g, p, c.id)} Parzellen`);
+  if (stockSum(p.stock[c.id]) >= 1) f.push(`Dein Speicher: ${num(stockSum(p.stock[c.id]))} Kisten`);
+  const d = t ? travelDays(p.city, t.id) : 0, auc = g.auctions.filter((a) => !a.done).slice(0, 3);
+  return `<div class="map">${mapSvg(g, p, ui.target, ui.europe)}${btn('zoom', ui.europe ? 'Ganze Welt' : 'Europa vergrößern', { cls: 'zoom' })}</div>
+  <div class="panel"><div><h2>${c.name}</h2>${t ? `${btn('travel', `Nach ${t.name} reisen`, { arg: t.id, cls: 'big' })}<p>${d} ${d === 1 ? 'Tag' : 'Tage'}, Ankunft ${fmtDate(g.day + d)}<br>Fahrpreis ${gold(g, travelCost(p.city, t.id))}${travelCost(p.city, t.id) > cashGold(g, p) ? ' (wird angeschrieben)' : ''}</p>` : `<p>Du bist hier. Tippe auf einen Ort, um zu reisen.</p>${btn('view', 'Hier im Hotel bleiben', { arg: 'hotel', cls: 'wide' })}`}${f.map((y) => `<p>${y}</p>`).join('')}</div>
+  <div><h3>Die Erben</h3>${g.players.map((q) => `<p><i style="background:${q.color}"></i><b>${q === p ? 'Du' : esc(q.name)}</b> ${whereabouts(g, q)}</p>`).join('')}<small>Kästchen unter einem Ort zeigen, wem dort Land gehört.</small></div>
+  <div><h3><i style="background:#e9b63f"></i>Nächste Auktionen</h3>${auc.map((a) => `<p><b>${CITY[a.city].name}</b>, ${fmtDate(a.day)}<br><small>${PAINTINGS[a.pid].title}</small></p>`).join('')}</div></div>`;
 }
 
 const band = (img: string, title: string) => `<div class="band" style="background-image:url(./img/${img}.jpg)"><h2>${title}</h2></div>`;
-const lock = (title: string, text: string) => `<section class="lock"><h2>${title}</h2><p>${text}</p>${btn('view', 'Zur Karte', { arg: 'karte' })}</section>`;
+const lock = (c: string, title: string, text: string) => `<div class="scene full" style="background-image:url(./img/${CITY[c].crops ? 'tropen' : 'stadt'}.jpg)"><h1>${CITY[c].name}</h1><div class="note"><h2>${title}</h2><p>${text}</p>${btn('view', 'Zur Weltkarte', { arg: 'karte', cls: 'big' })}</div></div>`;
 
 export function farmView(g: Game, p: Player, ui: UI): string {
   const c = p.city;
   if (!CITY[c].crops) {
     const list = PLANTATIONS.filter((x) => owned(g, p, x));
-    return lock('Keine Pflanzung an diesem Ort', list.length ? 'Um etwas zu ändern, musst du vor Ort sein. Deine Pflanzungen: ' + list.map((x) => CITY[x].name).join(', ') + '.' : 'Land bekommst du an den grün markierten Orten auf der Karte.');
+    return lock(c, 'Keine Pflanzung an diesem Ort', list.length ? 'Um etwas zu ändern, musst du vor Ort sein. Deine Pflanzungen: ' + list.map((x) => CITY[x].name).join(', ') + '.' : 'Land bekommst du an den grün markierten Orten auf der Karte.');
   }
-  const me = g.players.indexOf(p), e = estate(p, c), n = plantedCount(g, p, c), y = dailyYield(g, p, c), tl = ui.tool;
+  const me = g.players.indexOf(p), e = estate(p, c), n = plantedCount(g, p, c), rep = fieldReport(g, p, c), y = dailyYield(g, p, c), tl = ui.tool;
   const isCrop = tl in CROPS;
+  // Reife je Feld: Tage bis zur ersten Ernte, danach Ertrag in Prozent.
+  const stage = (t: Tile) => {
+    if (!t.crop) return '<span class="lo">leer</span>';
+    const age = g.day - t.planted; return age < FIRST_HARVEST ? `<span>${FIRST_HARVEST - age} T.</span>` : age < GROW_DAYS ? `<span class="hi">${Math.round(ripeness(age) * 100)} %</span>` : '';
+  };
   const tiles = g.land[c].map((t, i) => {
     const score = isCrop && !t.water && (t.owner === me || t.owner < 0) ? Math.round(suitability(c, t, tl as CropId) * 100) : null;
-    return `<div class="tile ${t.water ? 'water' : ''} ${t.owner >= 0 ? 'own' : ''}" data-tile="${i}" ${t.owner >= 0 ? `style="--o:${g.players[t.owner].color}"` : ''}>${score !== null ? `<span class="${score >= 90 ? 'hi' : score < 65 ? 'lo' : ''}">${score}</span>` : ''}</div>`;
+    return `<div class="tile ${t.water ? 'water' : ''} ${t.owner >= 0 ? 'own' : ''}" data-tile="${i}" ${t.owner >= 0 ? `style="--o:${g.players[t.owner].color}"` : ''}>${score !== null ? `<span class="${score >= 90 ? 'hi' : score < 65 ? 'lo' : ''}">${score}</span>` : t.owner === me ? stage(t) : ''}</div>`;
   }).join('');
+  const kinds = Object.keys(CITY[c].crops!) as CropId[], fill = isCrop ? tl as CropId : kinds.sort((a, b) => CITY[c].crops![b]! - CITY[c].crops![a]!)[0];
   const T = (id: Tool, label: string) => btn('tool', label, { arg: id, cls: tl === id ? 'on' : '' });
   const hint = tl === 'kauf' ? `Parzelle: ${gold(g, parcelPrice(g, c))}.` : tl === 'verkauf' ? `Erlös je Parzelle: ${gold(g, parcelPrice(g, c) * 0.7)}.`
     : tl === 'brache' ? 'Brachland erholt sich vom Anbau.' : `Saatgut je Parzelle: ${gold(g, SEED_COST)}. Zahlen: Eignung in Prozent.`;
   return `<div class="farm"><div class="tools">${T('kauf', 'Land kaufen')}${Object.keys(CITY[c].crops!).map((k) => T(k as CropId, `<img src="./img/${k}.webp" alt="">${CROPS[k as CropId].name}`)).join('')}${T('brache', 'Brache')}${T('verkauf', 'Verkaufen')}</div>
   <div class="field"><canvas id="farm" width="1200" height="800"></canvas><div class="grid">${tiles}</div></div><p class="hint">${hint} Finger über die Felder ziehen.</p></div>
-  <aside><h2>Pflanzung ${CITY[c].name}</h2>${e.strike ? '<p class="warn">Streik! Erhöhe den Lohn um mindestens 0,20.</p>' : ''}
-  <dl><dt>Land</dt><dd>${owned(g, p, c)} Parzellen, ${n} bepflanzt</dd><dt>Ertrag</dt><dd>${dec(stockSum(y))} Kisten am Tag</dd><dt>Stimmung</dt><dd><span class="bar ${e.mood < 0.45 ? 'low' : ''}">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.round(e.mood * 10) ? 'f' : ''}"></i>`).join('')}</span></dd></dl>
+  <aside><h2>Pflanzung ${CITY[c].name}</h2>
+  <div class="amount"><output>${dec(stockSum(y))}</output> Kisten am Tag</div>
+  ${fieldNotes(g, p, c).map((q) => `<p class="${q.warn ? 'warn' : ''}">${q.text}</p>`).join('') || (n ? '<p>Alle Felder tragen voll.</p>' : '<p>Kaufe zuerst Land, indem du mit dem Finger über die Felder ziehst.</p>')}
+  ${rep.fallow ? btn('plantall', `Alle ${rep.fallow} mit ${CROPS[fill].name} bepflanzen, ${gold(g, rep.fallow * SEED_COST)}`, { arg: fill, cls: 'big' }) : ''}
+  <dl><dt>Land</dt><dd>${owned(g, p, c)} Parzellen, ${n} bepflanzt</dd><dt>Stimmung</dt><dd><span class="bar ${e.mood < 0.45 ? 'low' : ''}">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.round(e.mood * 10) ? 'f' : ''}"></i>`).join('')}</span></dd></dl>
   <h3>Arbeiter: ${e.workers} <small>(${n} gebraucht)</small></h3><div class="row">${btn('workers', '-10', { arg: e.workers - 10, off: !e.workers })}${btn('workers', '-1', { arg: e.workers - 1, off: !e.workers })}${btn('workers', '+1', { arg: e.workers + 1 })}${btn('workers', '+10', { arg: e.workers + 10 })}</div>
-  ${btn('workers', `Passend besetzen (${n})`, { arg: n, off: n === e.workers, cls: 'wide' })}<small>Entlassung kostet ${gold(g, SEVERANCE)} Abfindung je Kopf.</small>
+  ${btn('workers', `Passend besetzen (${n})`, { arg: n, off: n === e.workers, cls: 'wide' })}<small>Entlassung kostet ${gold(g, SEVERANCE)} Abfindung je Kopf. Bis zu zwei Arbeiter je Feld steigern den Ertrag noch um höchstens 30 %.</small>
   <h3>Tageslohn: ${gold(g, e.wage)}</h3><div class="row">${btn('wage', '- 0,10', { arg: e.wage - 0.1 })}${btn('wage', '+ 0,10', { arg: e.wage + 0.1 })}</div><small>${dec(e.wage)} Goldmark, folgt dem Preisindex. Zusammen ${gold(g, e.wage * e.workers)} am Tag.</small>
   ${stockSum(stockAt(p, c)) >= 1 ? `<h3>Speicher</h3><p>${CROP_IDS.filter((k) => stockAt(p, c)[k] >= 1).map((k) => `${num(Math.floor(stockAt(p, c)[k]))} Kisten ${CROPS[k].name}`).join('<br>')}</p>${btn('view', 'Verschiffen', { arg: 'handel', cls: 'wide' })}` : ''}</aside>`;
 }
@@ -106,7 +136,7 @@ export function tradeView(g: Game, p: Player, ui: UI): string {
   const rows = CROP_IDS.map((k) => `<tr data-act="crop" data-arg="${k}" class="${ui.crop === k ? 'on' : ''}"><td><i style="background:${CROPS[k].color}"></i>${CROPS[k].name}</td>${MARKETS.map((m) => `<td class="${m === c ? 'cur' : ''}">${gold(g, g.prices[m][k])}</td>`).join('')}<td>${num(Math.floor(s[k]))}</td><td class="tr">${spark(g.priceHist[k], 90, 26)}</td></tr>`).join('');
   const dests = MARKETS.filter((m) => m !== c), to = dests.includes(ui.to) ? ui.to : dests[0];
   const q = Math.min(ui.qty, isM ? 99999 : have);
-  return `<section>${band('warehouse', 'Warenbörse')}<table><thead><tr><th>Ware</th>${MARKETS.map((m) => `<th>${CITY[m].name}</th>`).join('')}<th>Lager</th><th class="tr">Verlauf</th></tr></thead><tbody>${rows}</tbody></table>
+  return `<section>${band('warehouse', 'Markt')}<table><thead><tr><th>Ware</th>${MARKETS.map((m) => `<th>${CITY[m].name}</th>`).join('')}<th>Lager</th><th class="tr">Verlauf</th></tr></thead><tbody>${rows}</tbody></table>
   <h3>Speicher und Fracht</h3>${[...MARKETS, ...PLANTATIONS].filter((x) => stockSum(p.stock[x]) >= 1).map((x) => `<p><b>${CITY[x].name}:</b> ${CROP_IDS.filter((k) => p.stock[x][k] >= 1).map((k) => `${num(Math.floor(p.stock[x][k]))} ${CROPS[k].name}`).join(', ')}</p>`).join('') || '<p class="mute">Deine Speicher sind leer.</p>'}
   ${p.shipments.map((x) => `<p>Auf See: ${num(x.qty)} ${CROPS[x.crop].name} nach ${CITY[x.to].name}, Ankunft ${fmtDate(x.arrive)}${x.insured ? ', versichert' : ''}</p>`).join('')}
   <h3>Termingeschäfte</h3>${p.contracts.map((k) => `<p>${num(k.qty)} Kisten ${CROPS[k.crop].name} bis ${fmtDate(k.due)} in ${CITY[k.city].name} zu ${gold(g, k.price)} je Kiste</p>`).join('') || '<p class="mute">Keine offenen Verträge.</p>'}</section>
@@ -119,7 +149,7 @@ export function tradeView(g: Game, p: Player, ui: UI): string {
 }
 
 export function bankView(g: Game, p: Player, ui: UI): string {
-  if (!CITY[p.city].market) return lock('Keine Bank am Ort', 'Kredite, Devisen und Aktien gibt es in Hamburg, London und New York.');
+  if (!CITY[p.city].market) return lock(p.city, 'Keine Bank am Ort', 'Kredite, Devisen und Aktien gibt es in Hamburg, London und New York.');
   const lim = creditLimit(g, p), step = lim / 4, L = LINES[ui.line], cost = ui.shares * g.shares[ui.line];
   return `<section>${band('bank', 'Bank')}<div class="cards"><div><small>Teuerung im Monat</small><b>${pct(monthlyInflation(g))}</b></div><div><small>Kreditzins im Monat</small><b>${dec(interestRate(g) * 100)} %</b></div><div><small>1 Dollar kostet</small><b>${mark(dollarRate(g))}</b></div></div>
   <h3>Kredit</h3><p>Schulden ${mark(p.debt)}, Rahmen ${mark(lim)}</p><div class="row">${btn('borrow', `+ ${mark(step)}`, { arg: step, off: p.debt >= lim })}${btn('borrow', 'Rahmen ausschöpfen', { arg: lim, off: p.debt >= lim })}${btn('repay', 'Hälfte tilgen', { arg: p.debt / 2, off: p.debt < 1 })}${btn('repay', 'Alles tilgen', { arg: p.debt, off: p.debt < 1 })}</div>
@@ -148,10 +178,14 @@ export function artView(g: Game, p: Player): string {
   }).join('')}</div><small>Gutachten und Einlieferung sind nur in Städten mit Auktionshaus möglich.</small></section>`;
 }
 
-export function booksView(g: Game, p: Player): string {
-  const est = PLANTATIONS.filter((c) => owned(g, p, c));
-  return `<section>${band('desk', 'Bücher')}<div class="cards"><div><small>Vermögen in Goldmark</small><b>${num(netWorth(g, p))}</b></div><div><small>Preisindex</small><b>${dec(index(g))}</b></div><div><small>Letzter Tag</small><b>${fmtDate(g.end)}</b></div></div>
-  <h3>Pflanzungen</h3>${est.length ? `<table><thead><tr><th>Ort</th><th>Bepflanzt</th><th>Arbeiter</th><th>Kisten am Tag</th><th>Speicher</th><th>Lage</th></tr></thead><tbody>${est.map((c) => { const e = estate(p, c); return `<tr><td>${CITY[c].name}</td><td>${plantedCount(g, p, c)}</td><td>${e.workers}</td><td>${dec(stockSum(dailyYield(g, p, c)))}</td><td>${num(stockSum(p.stock[c]))}</td><td>${e.strike ? 'Streik' : e.mood < 0.45 ? 'unruhig' : 'ruhig'}</td></tr>`; }).join('')}</tbody></table>` : '<p class="mute">Du besitzt noch kein Land.</p>'}
-  <h3>Schlagzeilen</h3>${g.news.slice(-8).reverse().map((n) => `<p><b>${fmtDate(n.day)}: ${n.title}</b><br>${esc(n.text)}</p>`).join('') || '<p class="mute">Noch keine.</p>'}</section>
-  <aside><h2>Die Erben</h2>${[...g.players].sort((a, b) => finalScore(g, b).total - finalScore(g, a).total).map((q) => { const s = finalScore(g, q); return `<div class="mini"><i style="background:${q.color}"></i><div><b>${esc(q.name)}</b><br><small>Kunst ${s.art}, Vermögen ${s.wealth}</small></div><b>${s.art + s.wealth}</b></div>${spark(q.history, 250, 40)}`; }).join('')}</aside>`;
+export function overView(g: Game, p: Player): string {
+  const est = PLANTATIONS.filter((c) => owned(g, p, c)), days = Array.from({ length: 13 }, (_, i) => g.day - (12 - i) * 30).filter((d) => d >= 0);
+  const usd = days.map((d) => dollarRate({ ...g, day: d })), stores = [...MARKETS, ...PLANTATIONS].filter((x) => stockSum(p.stock[x]) >= 1);
+  return `<section><h2>Übersicht</h2><div class="cards"><div><small>Vermögen in Goldmark</small><b>${num(netWorth(g, p))}</b></div><div><small>Preise seit 1919</small><b>${dec(index(g))}-fach</b></div><div><small>Letzter Tag</small><b>${fmtDate(g.end)}</b></div></div>
+  <h3>Pflanzungen</h3>${est.length ? `<table><thead><tr><th>Ort</th><th>Bepflanzt</th><th>Arbeiter</th><th>Tageslohn</th><th>Kisten am Tag</th><th>Lage</th></tr></thead><tbody>${est.map((c) => { const e = estate(p, c), r = fieldReport(g, p, c); return `<tr><td>${CITY[c].name}</td><td>${r.planted} von ${owned(g, p, c)}</td><td>${e.workers}</td><td>${gold(g, e.wage)}</td><td>${dec(stockSum(dailyYield(g, p, c)))}</td><td>${e.strike ? 'Streik' : r.young ? `Ernte ab ${fmtDate(r.first!)}` : e.mood < 0.45 ? 'unruhig' : 'ruhig'}</td></tr>`; }).join('')}</tbody></table>` : '<p class="mute">Du besitzt noch kein Land.</p>'}
+  <div class="two"><div><h3>Warenlager und Fracht</h3>${stores.map((x) => `<p><b>${CITY[x].name}:</b> ${CROP_IDS.filter((k) => p.stock[x][k] >= 1).map((k) => `${num(Math.floor(p.stock[x][k]))} ${CROPS[k].name}`).join(', ')}</p>`).join('')}${p.shipments.map((x) => `<p>Auf See: ${num(x.qty)} ${CROPS[x.crop].name} nach ${CITY[x.to].name}, ${fmtDate(x.arrive)}</p>`).join('')}${stores.length || p.shipments.length ? '' : '<p class="mute">Alles leer.</p>'}
+  <h3>Termingeschäfte</h3>${p.contracts.map((k) => `<p>${num(k.qty)} ${CROPS[k.crop].name} bis ${fmtDate(k.due)} in ${CITY[k.city].name}</p>`).join('') || '<p class="mute">Keine offenen Verträge.</p>'}</div>
+  <div><h3>Dollarkurs</h3><p>Heute <b>${mark(dollarRate(g))}</b></p>${usd.length > 1 ? `${spark(usd, 280, 90)}<br><small>${fmtDate(days[0])} bis heute</small>` : '<p class="mute">Der Verlauf erscheint nach dem ersten Monat.</p>'}</div></div>
+  ${g.news.length ? `<h3>Zuletzt gemeldet</h3>${g.news.slice(-3).reverse().map((n) => `<p>${fmtDate(n.day)}: ${esc(n.title === 'Kunstmarkt' ? n.text : n.title)}</p>`).join('')}` : ''}</section>
+  <aside><h2>Die Erben</h2>${[...g.players].sort((a, b) => finalScore(g, b).total - finalScore(g, a).total).map((q) => { const s = finalScore(g, q); return `<div class="mini"><i style="background:${q.color}"></i><div><b>${esc(q.name)}</b><br><small>${whereabouts(g, q)}<br>Kunst ${s.art}, Vermögen ${s.wealth}</small></div><b>${s.art + s.wealth}</b></div>`; }).join('')}${btn('export', 'Spielstand sichern', { cls: 'wide' })}</aside>`;
 }

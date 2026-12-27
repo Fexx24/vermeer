@@ -1,0 +1,2 @@
+import fs from 'fs';import * as t from 'topojson-client';
+for(const k of ['50m','10m']){const w=JSON.parse(fs.readFileSync(new URL(`./node_modules/world-atlas/land-${k}.json`,import.meta.url)));const f=t.feature(w,w.objects.land);const out=[];for(const g of (f.features||[f]))for(const p of (g.geometry.type==='Polygon'?[g.geometry.coordinates]:g.geometry.coordinates))out.push(p);fs.writeFileSync(new URL(`./rings-${k}.json`,import.meta.url),JSON.stringify(out))}

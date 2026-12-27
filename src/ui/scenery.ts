@@ -33,6 +33,7 @@ function ground(g: Game, city: string): HTMLCanvasElement {
       const line = (a2: number, b2: number, j: number) => { r.x.beginPath(); r.x.moveTo(px(a, i), px(b, i + 7)); r.x.lineTo(px(a2, j), px(b2, j + 7)); r.x.stroke(); };
       line(a, b, i);
       if (b === 0) line(a, -1, i); if (b === H - 1) line(a, H, i);
+      if (a < W - 1 && b < H - 1 && land[i + 1].water && land[i + W].water && land[i + W + 1].water) r.x.fillRect((a + 0.5) * T, (b + 0.5) * T, T, T);
       for (const [q, s] of [[1, 0], [0, 1]]) { const j = (b + s) * W + a + q; if (a + q < W && b + s < H && land[j].water) line(a + q, b + s, j); }
     });
     return r.c;
