@@ -5,9 +5,11 @@ import {
 import {
   COURSE_DAYS, FIRST_HARVEST, GROW_DAYS, SEED_COST, SEVERANCE, fieldReport, journey, ripeness, appraisalCost, canAttend, cashGold, courseCost, creditLimit, dailyYield, dollarRate,
   estate, favour, finalScore, hunch, index, interestRate, monthlyInflation, netWorth, owned, parcelPrice, plantedCount, shipQuote,
-  stockAt, stockSum, suitability, type Game, type Player, type Tile,
+  stockAt, stockSum, suitability, W, type Game, type Player, type Tile,
 } from '../engine/game';
 import { mapSvg } from './map';
+import { FARM, project } from './scenery';
+import SPOTS from './spots.json';
 import { art, dec, esc, gold, mark, num, pct, spark, stars } from './format';
 
 export type View = 'ort' | 'karte' | 'hotel' | 'pflanzung' | 'handel' | 'bank' | 'auktion' | 'sammlung' | 'uebersicht';
@@ -23,19 +25,12 @@ const btn = (act: string, label: string, o: { arg?: string | number; cls?: strin
 export const isTropic = (c: string) => !!CITY[c].crops;
 export const whereabouts = (g: Game, p: Player) => { const j = journey(g, p); return j ? `unterwegs nach ${CITY[j.to].name}, Ankunft ${fmtDate(j.arrive)}` : `in ${CITY[p.city].name}`; };
 
-/** Hauptmenü eines Ortes; was es hier nicht gibt, ist ausgegraut. */
-export const NAV: { id: View; name: string; here?: (p: Player) => boolean }[] = [
-  { id: 'ort', name: '' }, { id: 'karte', name: 'Reisen' }, { id: 'hotel', name: 'Hotel' },
-  { id: 'handel', name: 'Markt', here: (p) => !!CITY[p.city].market || stockSum(p.stock[p.city]) >= 1 },
-  { id: 'bank', name: 'Bank', here: (p) => !!CITY[p.city].market },
-  { id: 'pflanzung', name: 'Pflanzung', here: (p) => isTropic(p.city) },
-  { id: 'auktion', name: 'Auktion' }, { id: 'sammlung', name: 'Sammlung' }, { id: 'uebersicht', name: 'Übersicht' },
-];
-
+/** Kopfzeile: links zurück in den Ort, rechts alles, was an keinen Ort gebunden ist. */
 export function shell(g: Game, p: Player, ui: UI, body: string): string {
-  return `<header><div><i style="background:${p.color}"></i><b>${esc(p.name)}</b></div><div class="date">${fmtDate(g.day)}</div>
-  <div>Kasse <b>${mark(p.mark)}</b></div><div>Dollar <b>${num(p.dollar)}</b></div>${p.debt > 0.5 ? `<div class="bad">Schuld <b>${mark(p.debt)}</b></div>` : `<div>Gunst <b>${favour(p)}</b></div>`}</header>
-  <nav>${NAV.map((n) => `<button data-act="view" data-arg="${n.id}" class="${ui.view === n.id ? 'on' : ''} ${n.id === 'ort' ? 'place' : ''} ${n.here && !n.here(p) ? 'off' : ''} ${n.id === 'auktion' && canAttend(g, p) ? 'alert' : ''}">${n.name || CITY[p.city].name}</button>`).join('')}${btn('menu', 'Speichern, Ton', { cls: 'sys' })}</nav>
+  const v = (id: View, name: string) => btn('view', name, { arg: id, cls: ui.view === id ? 'on' : '' });
+  return `<header>${ui.view === 'ort' ? '' : btn('view', `<svg viewBox="0 0 10 16" aria-hidden="true"><path d="M8 2 2 8l6 6"/></svg>${CITY[p.city].name}`, { arg: 'ort', cls: 'back' })}<div class="who"><i style="background:${p.color}"></i><b>${esc(p.name)}</b></div><div class="date">${fmtDate(g.day)}</div>
+  <div>Kasse <b>${mark(p.mark)}</b></div>${p.dollar >= 1 ? `<div>Dollar <b>${num(p.dollar)}</b></div>` : ''}${p.debt > 0.5 ? `<div class="bad">Schuld <b>${mark(p.debt)}</b></div>` : `<div class="fav">Gunst <b>${favour(p)}</b></div>`}
+  <nav>${v('sammlung', 'Sammlung')}${v('uebersicht', 'Übersicht')}<button data-act="menu" class="sys" aria-label="Menü: Speichern, Ton, Hilfe">☰</button></nav></header>
   <main class="v-${ui.view}">${body}</main>`;
 }
 
@@ -52,19 +47,28 @@ function fieldNotes(g: Game, p: Player, c: string): { text: string; warn?: boole
   return out;
 }
 
+type Quad = number[][];
+/** Ortsbild: Jedes Gebäude ist eine Tür zu dem, was man dort tun kann. */
 export function placeView(g: Game, p: Player): string {
-  const c = p.city, x = CITY[c], s = stockAt(p, c), out: string[] = [];
-  const lot = g.auctions.find((a) => !a.done && a.city === c);
-  if (canAttend(g, p)) out.push(`<p class="warn">Heute wird hier versteigert: „${PAINTINGS[lot!.pid].title}“.</p>${btn('view', 'Zur Auktion', { arg: 'auktion', cls: 'big' })}`);
-  else if (lot) out.push(`<p>Nächste Auktion hier: <b>${fmtDate(lot.day)}</b>, „${PAINTINGS[lot.pid].title}“.</p>`);
-  if (x.market) out.push('<p>Hier gibt es einen Warenmarkt und eine Bank.</p>');
-  if (x.academy) out.push('<p>Die Akademie bietet Kunstkurse an, siehe Auktion.</p>');
-  if (x.crops) out.push(`<p>Hier wächst: ${cropLine(c)}.</p>`);
-  if (x.crops && owned(g, p, c)) out.push(`<h3>Deine Pflanzung</h3><p>${dec(stockSum(dailyYield(g, p, c)))} Kisten am Tag</p>${fieldNotes(g, p, c).map((n) => `<p class="${n.warn ? 'warntext' : ''}">${n.text}</p>`).join('')}`);
-  if (stockSum(s) >= 1) out.push(`<h3>Dein Speicher</h3><p>${CROP_IDS.filter((k) => s[k] >= 1).map((k) => `${num(Math.floor(s[k]))} Kisten ${CROPS[k].name}`).join('<br>')}</p>`);
+  const c = p.city, x = CITY[c], lot = g.auctions.find((a) => !a.done && a.city === c), today = canAttend(g, p), s = stockAt(p, c);
+  const quads = (x.crops ? SPOTS.ort_farm : x.market ? SPOTS.city_mk : SPOTS.city_art) as unknown as Record<string, Quad>;
+  const stock = stockSum(s) >= 1 ? `${num(Math.floor(stockSum(s)))} Kisten` : '', y = x.crops && owned(g, p, c) ? `${dec(stockSum(dailyYield(g, p, c)))} Kisten am Tag` : '';
+  const warn = x.crops && fieldNotes(g, p, c).some((n) => n.warn);
+  const doors: Record<string, [View, string, string, boolean?]> = {
+    hotel: ['hotel', 'Hotel', 'Tage verbringen'], handel: ['handel', x.market ? 'Markt und Fracht' : 'Speicher und Fracht', stock],
+    bank: ['bank', 'Bank', p.debt > 0.5 ? 'Schulden offen' : ''], pflanzung: ['pflanzung', 'Pflanzung', warn ? 'Braucht dich' : y || 'Land kaufen', warn || undefined],
+    auktion: ['auktion', 'Auktionshaus', today ? 'Heute Versteigerung' : lot ? fmtDate(lot.day) : '', today], akademie: ['auktion', 'Akademie', 'Kunstkurse'],
+    karte: ['karte', x.market || x.crops ? 'Abreise mit dem Schiff' : 'Abreise mit der Bahn', 'Weltkarte'],
+  };
+  // Das Fahrzeug liegt vorn im Bild, seine Fläche darf aber keine Schilder verdecken.
+  const spots = Object.entries(quads).sort((a, b) => +(b[0] === 'karte') - +(a[0] === 'karte')).map(([id, q]) => {
+    const [view, name, sub, hot] = doors[id], xs = q.map((n) => n[0]), low = Math.max(...q.map((n) => n[1])), ship = id === 'karte';
+    const cx = Math.min(1500 - 190, Math.max(190, (Math.max(...xs) + Math.min(...xs)) / 2)), cy = ship ? Math.min(962, low - 12) : low + 10, w = Math.max(name.length * 14.6, sub.length * 11.2) + 34, h = sub ? 62 : 42;
+    return `<g class="door ${hot ? 'hot' : ''}" data-act="view" data-arg="${view}" role="button" tabindex="0" aria-label="${name}${sub ? `, ${sub}` : ''}"><polygon points="${q.map((n) => n.join()).join(' ')}"/><g transform="translate(${cx} ${cy})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" rx="5"/><text y="${sub ? -3 : 9}">${name}</text>${sub ? `<text y="21" class="sub">${sub}</text>` : ''}</g></g>`;
+  }).join('');
   const co = g.players.filter((q) => q !== p && !q.dest && q.city === c);
-  if (co.length) out.push(`<h3>Auch hier</h3><p>${co.map((q) => `<i style="background:${q.color}"></i>${esc(q.name)}`).join('<br>')}</p>`);
-  return `<div class="scene" style="background-image:url(./img/${x.crops ? 'tropen' : 'stadt'}.jpg)"><h1>${x.name}</h1><div class="note">${out.join('')}</div></div>`;
+  return `<div class="place"><svg viewBox="0 0 1500 1000" preserveAspectRatio="xMidYMax slice"><image href="./img/ort_${c}.jpg" width="1500" height="1000"/>${spots}</svg>
+  <div class="sign"><h1>${x.name}</h1>${x.crops ? `<p>${cropLine(c)}</p>` : ''}${co.length ? `<p>${co.map((q) => `<i style="background:${q.color}"></i>${esc(q.name)}`).join(' ')} ${co.length > 1 ? 'sind' : 'ist'} auch hier</p>` : ''}</div></div>`;
 }
 
 export function hotelView(g: Game, p: Player, ui: UI): string {
@@ -95,7 +99,7 @@ export function mapView(g: Game, p: Player, ui: UI): string {
 }
 
 const band = (img: string, title: string) => `<div class="band" style="background-image:url(./img/${img}.jpg)"><h2>${title}</h2></div>`;
-const lock = (c: string, title: string, text: string) => `<div class="scene full" style="background-image:url(./img/${CITY[c].crops ? 'tropen' : 'stadt'}.jpg)"><h1>${CITY[c].name}</h1><div class="note"><h2>${title}</h2><p>${text}</p>${btn('view', 'Zur Weltkarte', { arg: 'karte', cls: 'big' })}</div></div>`;
+const lock = (c: string, title: string, text: string) => `<div class="scene full" style="background-image:url(./img/ort_${c}.jpg)"><h1>${CITY[c].name}</h1><div class="note"><h2>${title}</h2><p>${text}</p>${btn('view', 'Zur Weltkarte', { arg: 'karte', cls: 'big' })}</div></div>`;
 
 export function farmView(g: Game, p: Player, ui: UI): string {
   const c = p.city;
@@ -107,19 +111,28 @@ export function farmView(g: Game, p: Player, ui: UI): string {
   const isCrop = tl in CROPS;
   // Reife je Feld: Tage bis zur ersten Ernte, danach Ertrag in Prozent.
   const stage = (t: Tile) => {
-    if (!t.crop) return '<span class="lo">leer</span>';
-    const age = g.day - t.planted; return age < FIRST_HARVEST ? `<span>${FIRST_HARVEST - age} T.</span>` : age < GROW_DAYS ? `<span class="hi">${Math.round(ripeness(age) * 100)} %</span>` : '';
+    if (!t.crop) return ['leer', 'lo'];
+    const age = g.day - t.planted; return age < FIRST_HARVEST ? [`${FIRST_HARVEST - age} T.`, ''] : age < GROW_DAYS ? [`${Math.round(ripeness(age) * 100)} %`, 'hi'] : ['', ''];
   };
+  const quad = (i: number, d = 0) => { const a = i % W, b = Math.floor(i / W); return [[a + d, b + d], [a + 1 - d, b + d], [a + 1 - d, b + 1 - d], [a + d, b + 1 - d]].map(([u, v]) => project(u, v).slice(0, 2).map((n) => n.toFixed(1)).join()).join(' '); };
   const tiles = g.land[c].map((t, i) => {
     const score = isCrop && !t.water && (t.owner === me || t.owner < 0) ? Math.round(suitability(c, t, tl as CropId) * 100) : null;
-    return `<div class="tile ${t.water ? 'water' : ''} ${t.owner >= 0 ? 'own' : ''}" data-tile="${i}" ${t.owner >= 0 ? `style="--o:${g.players[t.owner].color}"` : ''}>${score !== null ? `<span class="${score >= 90 ? 'hi' : score < 65 ? 'lo' : ''}">${score}</span>` : t.owner === me ? stage(t) : ''}</div>`;
+    const [tx, ty, k] = project((i % W) + 0.5, Math.floor(i / W) + 0.93);
+    const [txt, cls] = score !== null ? [`${score}`, score >= 90 ? 'hi' : score < 65 ? 'lo' : ''] : t.owner === me ? stage(t) : ['', ''];
+    return `<g data-tile="${i}" class="${t.water ? 'water' : ''}"><polygon points="${quad(i)}"/>${t.owner >= 0 ? `<polygon class="own" points="${quad(i, 0.035)}" style="stroke:${g.players[t.owner].color}"/>` : ''}${txt ? `<text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" font-size="${(k * 0.23).toFixed(1)}" class="${cls}">${txt}</text>` : ''}</g>`;
+  }).join('');
+  // Ein paar Arbeiter gehen sichtbar durch die eigenen Reihen.
+  const mine = g.land[c].flatMap((t, i) => (t.owner === me && t.crop ? [i] : [])), men = e.strike ? 0 : Math.min(9, mine.length, Math.ceil(e.workers / 3));
+  const crew = Array.from({ length: men }, (_, n) => mine[Math.floor(((n + 0.5) * mine.length) / men)]).sort((a, b) => a - b).map((i, n) => {
+    const [mx, my, k] = project((i % W) + 0.5, Math.floor(i / W) + 0.98), h = k * 0.62;
+    return `<svg class="man" x="${(mx - h * 0.4).toFixed(1)}" y="${(my - h).toFixed(1)}" width="${(h * 0.8).toFixed(1)}" height="${h.toFixed(1)}" viewBox="${(i * 7 + n) % 3 * 240} 0 240 300"><image href="./img/p_arbeiter.webp" width="720" height="300" style="animation-delay:-${(n * 1.7) % 6}s"/></svg>`;
   }).join('');
   const kinds = Object.keys(CITY[c].crops!) as CropId[], fill = isCrop ? tl as CropId : kinds.sort((a, b) => CITY[c].crops![b]! - CITY[c].crops![a]!)[0];
   const T = (id: Tool, label: string) => btn('tool', label, { arg: id, cls: tl === id ? 'on' : '' });
   const hint = tl === 'kauf' ? `Parzelle: ${gold(g, parcelPrice(g, c))}.` : tl === 'verkauf' ? `Erlös je Parzelle: ${gold(g, parcelPrice(g, c) * 0.7)}.`
     : tl === 'brache' ? 'Brachland erholt sich vom Anbau.' : `Saatgut je Parzelle: ${gold(g, SEED_COST)}. Zahlen: Eignung in Prozent.`;
-  return `<div class="farm"><div class="tools">${T('kauf', 'Land kaufen')}${Object.keys(CITY[c].crops!).map((k) => T(k as CropId, `<img src="./img/${k}.webp" alt="">${CROPS[k as CropId].name}`)).join('')}${T('brache', 'Brache')}${T('verkauf', 'Verkaufen')}</div>
-  <div class="field"><canvas id="farm" width="1200" height="800"></canvas><div class="grid">${tiles}</div></div><p class="hint">${hint} Finger über die Felder ziehen.</p></div>
+  return `<div class="farm"><div class="tools">${T('kauf', 'Land kaufen')}${Object.keys(CITY[c].crops!).map((k) => T(k as CropId, `<img src="./img/i_${k}.webp" alt="">${CROPS[k as CropId].name}`)).join('')}${T('brache', 'Brache')}${T('verkauf', 'Verkaufen')}</div>
+  <div class="field"><canvas id="farm" width="${FARM.w * 1.5}" height="${FARM.h * 1.5}"></canvas><svg class="grid" viewBox="0 0 ${FARM.w} ${FARM.h}" preserveAspectRatio="xMidYMax slice">${tiles}<g class="crew">${crew}</g><polygon class="barn" data-act="view" data-arg="handel" points="${SPOTS.gut.speicher.map((n) => n.join()).join(' ')}"><title>Speicher und Fracht</title></polygon></svg></div><p class="hint">${hint} Finger über die Felder ziehen.</p></div>
   <aside><h2>Pflanzung ${CITY[c].name}</h2>
   <div class="amount"><output>${dec(stockSum(y))}</output> Kisten am Tag</div>
   ${fieldNotes(g, p, c).map((q) => `<p class="${q.warn ? 'warn' : ''}">${q.text}</p>`).join('') || (n ? '<p>Alle Felder tragen voll.</p>' : '<p>Kaufe zuerst Land, indem du mit dem Finger über die Felder ziehst.</p>')}

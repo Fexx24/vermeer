@@ -8,13 +8,13 @@ import { autoStep, bid, isHumanTurn, nextPrice, openAuction, pass, settle, type 
 import { advance } from './engine/loop';
 import { art, esc, gold, stars } from './ui/format';
 import * as V from './ui/views';
-import { paintFarm, pic } from './ui/scenery';
+import { paintFarm, pic, SPRITES } from './ui/scenery';
 import * as S from './ui/sound';
 import * as M from './ui/music';
 
 const app = document.getElementById('app')!;
 const SAVE = 'kontor-leinwand-1';
-const SCENES = [...['desk', 'hotel', 'stadt', 'tropen', 'europe', 'ship', 'train', 'warehouse', 'bank', 'hall', 'gallery', 'world', 'wood', 'paper'].map((n) => `./img/${n}.jpg`), './img/frame.webp', ...['dry', 'lush', 'water', 'kaffee', 'tee', 'kakao', 'tabak', 'baumwolle', 'young'].map(pic), ...M.SOUND_FILES];
+const SCENES = [...['desk', 'hotel', ...Object.keys(CITY).map((c) => `ort_${c}`), 'europe', 'ship', 'train', 'warehouse', 'bank', 'hall', 'gallery', 'world', 'wood', 'paper'].map((n) => `./img/${n}.jpg`), './img/frame.webp', ...SPRITES.map(pic), './img/p_arbeiter.webp', ...Object.keys(CROPS).map((k) => `./img/i_${k}.webp`), ...M.SOUND_FILES];
 let g: E.Game | null = null, cur = -1, ui = V.freshUI(), modal = '', auction: Auction | null = null, busy = false;
 let setup = { names: ['Spieler 1'], ais: 2, length: 'mittel' };
 const me = () => g!.players[cur];
@@ -163,7 +163,7 @@ const acts: Record<string, (a: string) => void> = {
   offer: (a) => { E.answerOffer(g!, a === '1'); save(); render(); },
   menu: () => { modal = box(`<h2>Speichern und Ton</h2><p>Das Spiel wird automatisch auf diesem Gerät gespeichert.</p><button data-act="export" class="wide">Spielstand sichern</button><button data-act="import" class="wide">Spielstand laden</button><h3>Musik</h3><div class="row">${['Aus', 'Leise', 'Mittel', 'Laut'].map((n, i) => `<button data-act="music" data-arg="${i}" class="${M.volume === i ? 'on' : ''}">${n}</button>`).join('')}</div><button data-act="sound" class="wide">Geräusche: ${S.soundOn ? 'an' : 'aus'}</button><button data-act="help" class="wide">Kurzanleitung</button><button data-act="leave" class="wide">Zum Titelbild</button><button data-act="close" class="big">Weiterspielen</button><small>Klavierklänge: Salamander Grand Piano von Alexander Holm (CC BY 3.0), gekürzt.</small>`); render(); },
   sound: () => { S.toggleSound(); acts.menu(''); }, music: (a) => { M.setVolume(+a); acts.menu(''); },
-  help: () => { modal = box(`<h2>So geht es los</h2><ol><li>Reise zu einem grün markierten Ort und kaufe unter „Pflanzung“ Land.</li><li>Bepflanze es. Leeres Land bringt nichts. Die Zahlen auf den Feldern zeigen, wie gut die gewählte Pflanze dort wächst.</li><li>Stelle einen Arbeiter je Feld ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.FIRST_HARVEST} Tagen beginnt die Ernte, nach ${E.GROW_DAYS} Tagen tragen die Felder voll. Warte solange im Hotel.</li><li>Verschiffe die Ernte unter „Markt“ und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
+  help: () => { modal = box(`<h2>So geht es los</h2><p>Tippe im Ortsbild auf ein Gebäude, um es zu betreten, und auf Schiff oder Bahn, um abzureisen.</p><ol><li>Reise zu einem grün markierten Ort und kaufe unter „Pflanzung“ Land.</li><li>Bepflanze es. Leeres Land bringt nichts. Die Zahlen auf den Feldern zeigen, wie gut die gewählte Pflanze dort wächst.</li><li>Stelle einen Arbeiter je Feld ein und behalte Geld für 60 Tage Löhne zurück.</li><li>Nach ${E.FIRST_HARVEST} Tagen beginnt die Ernte, nach ${E.GROW_DAYS} Tagen tragen die Felder voll. Warte solange im Hotel.</li><li>Verschiffe die Ernte im Speicher und verkaufe sie in Hamburg, London oder New York.</li><li>Tausche Mark rechtzeitig in Dollar, Aktien oder Land. Bis Ende 1923 verfällt die Mark.</li><li>Belege Kunstkurse, ersteigere Gemälde, lass sie prüfen und hänge die Originale auf.</li></ol><p>Je Stern eines aufgehängten Originals gibt es 100 Punkte, je 2.500 Goldmark Vermögen einen. Aufgehängte Fälschungen kosten 75.</p><button data-act="close" class="big">Verstanden</button>`); render(); },
   export: exportSave, file: saveFile, loadtext: () => loadText(app.querySelector<HTMLTextAreaElement>('#save')!.value),
   copy: () => { const t = app.querySelector<HTMLTextAreaElement>('#save')!; navigator.clipboard.writeText(t.value).then(() => note('Kopiert.'), () => { t.select(); note('Bitte den markierten Text von Hand kopieren.'); }); },
   leave: () => { save(); g = null; modal = ''; render(); },
@@ -206,6 +206,7 @@ app.addEventListener('click', (e) => {
   }
   acts[t.dataset.act!](t.dataset.arg ?? ''); if (g && !g.over && cur >= 0) save();
 });
+app.addEventListener('keydown', (e) => { const d = (e.target as Element).closest('.door'); if (d && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); d.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 app.addEventListener('submit', (e) => e.preventDefault());
 app.addEventListener('input', (e) => {
   const t = e.target as HTMLInputElement;

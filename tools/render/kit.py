@@ -1,6 +1,6 @@
 import bpy,math,random,sys,os
 from mathutils import Vector,Matrix
-R=math.radians; HERE=os.path.dirname(os.path.abspath(__file__)); ART=HERE+'/../../public/art/'; EARTH=HERE+'/earth-blue-marble.jpg' # aus npm three-globe, example/img
+R=math.radians; HERE=os.path.dirname(os.path.abspath(__file__)); ART=HERE+'/../../public/art/'; EARTH=HERE+'/../globe/package/example/img/earth-blue-marble.jpg'
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True); random.seed(4)
 def coll(): return bpy.context.scene.collection
@@ -30,20 +30,31 @@ def fin(o,m=None,smooth=False,bevel=0):
     if smooth:
         for p in o.data.polygons: p.use_smooth=True
     return o
-def cube(c,s,m=None,rot=(0,0,0),bevel=0):
-    bpy.ops.mesh.primitive_cube_add(size=1,location=c,rotation=rot); o=bpy.context.object; o.scale=s; bpy.ops.object.transform_apply(location=False,rotation=False,scale=True); return fin(o,m,False,bevel)
-def cyl(c,r,h,m=None,rot=(0,0,0),r2=None,v=48,bevel=0):
-    if r2 is None: bpy.ops.mesh.primitive_cylinder_add(radius=r,depth=h,location=c,rotation=rot,vertices=v)
-    else: bpy.ops.mesh.primitive_cone_add(radius1=r,radius2=r2,depth=h,location=c,rotation=rot,vertices=v)
-    o=bpy.context.object; fin(o,m,False,bevel)
-    for p in o.data.polygons: p.use_smooth=len(p.vertices)==4
+import bmesh
+from mathutils import Matrix
+_mc={}
+def _new(key,build,c,rot,m,smooth,bevel,flat=False):
+    """Netz je Form nur einmal bauen, ohne die langsamen bpy.ops."""
+    k=(key,m.name if m else '',smooth,flat)
+    try: d=_mc[k]; d.users
+    except (KeyError,ReferenceError):
+        d=bpy.data.meshes.new('n'); bm=bmesh.new(); build(bm); bm.to_mesh(d); bm.free(); _mc[k]=d
+        if m: d.materials.append(m)
+        for p in d.polygons: p.use_smooth=smooth or (flat and len(p.vertices)==4)
+    o=bpy.data.objects.new(key[0],d); o.location=c; o.rotation_euler=rot; coll().objects.link(o)
+    if bevel: b=o.modifiers.new('b','BEVEL'); b.width=bevel; b.segments=3; b.limit_method='ANGLE'
     return o
+def cube(c,s,m=None,rot=(0,0,0),bevel=0):
+    return _new(('Cube',*[round(q,4) for q in s]),lambda bm:bmesh.ops.create_cube(bm,size=1,matrix=Matrix.Diagonal((*s,1))),c,rot,m,False,bevel)
+def cyl(c,r,h,m=None,rot=(0,0,0),r2=None,v=48,bevel=0):
+    q=r if r2 is None else r2
+    return _new(('Cylinder',round(r,4),round(q,4),round(h,4),v),lambda bm:bmesh.ops.create_cone(bm,cap_ends=True,segments=v,radius1=r,radius2=q,depth=h),c,rot,m,False,bevel,True)
 def ball(c,r,m=None,s=(1,1,1),seg=32):
-    bpy.ops.mesh.primitive_uv_sphere_add(radius=r,location=c,segments=seg,ring_count=seg//2); o=bpy.context.object; o.scale=s; return fin(o,m,True)
+    o=_new(('Sphere',round(r,4),seg),lambda bm:bmesh.ops.create_uvsphere(bm,u_segments=seg,v_segments=seg//2,radius=r),c,(0,0,0),m,True,0); o.scale=s; return o
 def tor(c,R_,r,m=None,rot=(0,0,0)):
     bpy.ops.mesh.primitive_torus_add(major_radius=R_,minor_radius=r,location=c,rotation=rot,major_segments=64); return fin(bpy.context.object,m,True)
 def plane(c,s,m=None,rot=(0,0,0)):
-    bpy.ops.mesh.primitive_plane_add(size=1,location=c,rotation=rot); o=bpy.context.object; o.scale=(s[0],s[1],1); return fin(o,m)
+    o=_new(('Plane',),lambda bm:bmesh.ops.create_grid(bm,x_segments=1,y_segments=1,size=.5),c,rot,m,False,0); o.scale=(s[0],s[1],1); return o
 def mesh(name,v,f,m=None,smooth=False):
     d=bpy.data.meshes.new(name); d.from_pydata(v,[],f); d.update(); o=bpy.data.objects.new(name,d); coll().objects.link(o); return fin(o,m,smooth)
 def copy(o,c,rot=None,s=None):

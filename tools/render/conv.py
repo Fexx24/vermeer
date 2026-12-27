@@ -1,10 +1,10 @@
 from PIL import Image,ImageEnhance
 import os
 H=os.path.dirname(os.path.abspath(__file__)); O=H+'/../../public/img/'
-for n in 'desk ship train warehouse bank hall gallery hotel stadt tropen wood paper dry lush water'.split():
+for n in 'desk ship train warehouse bank hall gallery hotel wood paper dry lush water'.split():
     p=f'{H}/out/{n}.png'
     if os.path.exists(p): Image.open(p).convert('RGB').save(O+n+'.jpg',quality=84,optimize=True)
-for n in 'kaffee tee kakao tabak baumwolle young frame'.split():
+for n in 'frame'.split():
     m=Image.open(f'{H}/out/{n}.png'); m.save(O+n+'.webp',quality=88)
 # Wasser: feine Wellen und Tiefe
 import random,math
