@@ -26,6 +26,13 @@ dazu bis zu 3 Computergegner (höchstens 4 Erben insgesamt).
 - `src/ui/`, `src/main.ts`: Darstellung und Bedienung.
 - Preise sind intern in Goldmark; der Preisindex rechnet sie in Mark um.
 
+## Gestaltung
+
+Optik eines Heimcomputers von 1987: 16 Farben, eine Schriftgröße, Textfenster, Piepser.
+Sprites, Karte, Reiseszenen und Titelbild zeichnet `src/ui/pixels.ts` selbst, die Töne
+kommen aus `src/ui/sound.ts`. Gemälde werden beim Anzeigen auf die Palette gerastert.
+
 ## Quellen
 
+Schrift: Press Start 2P (SIL Open Font License 1.1).
 Gemälde: gemeinfreie Reproduktionen von Wikimedia Commons. Küstenlinien: Natural Earth (Public Domain).

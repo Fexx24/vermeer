@@ -2,12 +2,12 @@
 // ergibt sich erst durch den Preisindex (siehe priceIndex).
 
 export type CropId = 'kaffee' | 'tee' | 'kakao' | 'tabak' | 'baumwolle';
-export const CROPS: Record<CropId, { name: string; price: number; moist: number; color: string; icon: string }> = {
-  kaffee: { name: 'Kaffee', price: 23, moist: 0.5, color: '#7a4a2b', icon: '☕' },
-  tee: { name: 'Tee', price: 25, moist: 0.75, color: '#5f8a4c', icon: '🍃' },
-  kakao: { name: 'Kakao', price: 24, moist: 0.95, color: '#a5562f', icon: '🫘' },
-  tabak: { name: 'Tabak', price: 22, moist: 0.35, color: '#b08d3c', icon: '🌿' },
-  baumwolle: { name: 'Baumwolle', price: 20, moist: 0.15, color: '#cfc7b4', icon: '☁️' },
+export const CROPS: Record<CropId, { name: string; price: number; moist: number; color: string }> = {
+  kaffee: { name: 'Kaffee', price: 23, moist: 0.5, color: '#8f3a3c' },
+  tee: { name: 'Tee', price: 25, moist: 0.75, color: '#569447' },
+  kakao: { name: 'Kakao', price: 24, moist: 0.95, color: '#ad6a30' },
+  tabak: { name: 'Tabak', price: 22, moist: 0.35, color: '#dbd077' },
+  baumwolle: { name: 'Baumwolle', price: 20, moist: 0.15, color: '#ebe6d2' },
 };
 export const CROP_IDS = Object.keys(CROPS) as CropId[];
 

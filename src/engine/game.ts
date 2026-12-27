@@ -44,7 +44,7 @@ export const stockSum = (s?: Stock) => (s ? CROP_IDS.reduce((n, c) => n + s[c], 
 
 // ---- Neues Spiel ----
 export interface Setup { humans: string[]; ais: number; length: keyof typeof END_DAYS; seed?: number }
-export const COLORS = ['#c8452f', '#2f6f8f', '#d99a2b', '#5d7f4a'];
+export const COLORS = ['#cb827b', '#62aaa2', '#dbd077', '#7f86d4'];
 const AI_NAMES = ['Cousine Leonore', 'Vetter Konstantin', 'Neffe Ottokar'];
 
 export function newGame(s: Setup): Game {
@@ -411,8 +411,17 @@ function recordMonth(g: Game) {
   for (const p of g.players) p.history.push(Math.round(netWorth(g, p)));
 }
 
+const SHEET = 'Kontorblatt zum Monatsersten';
 function month(g: Game) {
   recordMonth(g);
+  // Monatsblatt: nur das neueste ungelesene bleibt liegen.
+  const old = g.shareHist.map((h) => h[h.length - 2] ?? h[0]);
+  for (const p of g.players) {
+    p.inbox = p.inbox.filter((m) => m.title !== SHEET);
+    say(g, p, SHEET, [...LINES.map((l, i) => `${(l.name + ' ').padEnd(17, '.')} ${Math.round(g.shares[i] * index(g)).toLocaleString('de-DE')} M ${g.shares[i] >= old[i] ? '+' : '-'}`),
+      `${'Dollar '.padEnd(17, '.')} ${dollarRate(g).toLocaleString('de-DE', { maximumFractionDigits: 2 })} M`, `${'Teuerung '.padEnd(17, '.')} ${Math.round(monthlyInflation(g) * 100)} %`,
+      `${'Kreditzins '.padEnd(17, '.')} ${(interestRate(g) * 100).toLocaleString('de-DE', { maximumFractionDigits: 1 })} %`].join('\n'));
+  }
   if (rnd(g) < 0.55) makeOffer(g);
   for (const p of g.players) {
     p.debt *= 1 + interestRate(g);

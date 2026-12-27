@@ -1,0 +1,20 @@
+// Kleine Rechteck-Piepser wie bei einem Heimcomputer. Alle Tonfolgen sind eigene.
+let ac: AudioContext | null = null;
+export let soundOn = (() => { try { return localStorage.getItem('kontor-ton') !== '0'; } catch { return true; } })();
+export function toggleSound() { soundOn = !soundOn; try { localStorage.setItem('kontor-ton', soundOn ? '1' : '0'); } catch { /* egal */ } }
+function tone(f: number, at: number, len: number, vol = 0.035, type: OscillatorType = 'square') {
+  if (!soundOn) return;
+  try {
+    ac ??= new AudioContext(); if (ac.state === 'suspended') void ac.resume();
+    const o = ac.createOscillator(), v = ac.createGain(), t = ac.currentTime + at;
+    o.type = type; o.frequency.value = f; v.gain.setValueAtTime(vol, t); v.gain.setValueAtTime(0.0001, t + len);
+    o.connect(v).connect(ac.destination); o.start(t); o.stop(t + len + 0.02);
+  } catch { /* kein Ton verfügbar */ }
+}
+export const beep = () => tone(520, 0, 0.035);
+export const confirm = () => tone(1240, 0, 0.06);
+export const tick = () => tone(1900 + Math.random() * 300, 0, 0.008, 0.02);
+export const gavel = () => { tone(150, 0, 0.05, 0.08); tone(110, 0.13, 0.07, 0.08); };
+export const horn = () => { tone(98, 0, 0.38, 0.05, 'sawtooth'); tone(98, 0.5, 0.55, 0.05, 'sawtooth'); };
+export const chuff = () => { for (let i = 0; i < 9; i++) tone(70 + (i % 2) * 22, i * 0.19, 0.05, 0.07, 'sawtooth'); };
+export const jingle = (good: boolean) => (good ? [392, 523, 494, 659] : [330, 294, 311, 208]).forEach((f, i) => tone(f, i * 0.11, 0.09));
